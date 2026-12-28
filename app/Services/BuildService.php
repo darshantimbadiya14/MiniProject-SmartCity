@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Exceptions\GameException;
 use App\Game\Footprint;
+use App\Game\Land;
 use App\Game\Levels;
+use App\Game\Roads;
 use App\Models\BuildingType;
 use App\Models\City;
 use App\Models\GameConfig;
@@ -14,40 +16,47 @@ use Illuminate\Support\Facades\DB;
 /**
  * Every move that changes the map. Each one runs in a transaction with the city
  * row locked, so prices and tiles are checked against the state being written.
+ *
+ * Land can be bought anywhere. Building on land the city does not own yet buys
+ * it in the same move.
  */
 class BuildService
 {
     public function place(City $city, BuildingType $type, int $x, int $y, int $rotation): array
     {
         return $this->locked($city, function (City $city) use ($type, $x, $y, $rotation) {
-            $gridSize = (int) GameConfig::values()['grid_size'];
             $territory = $city->territory();
             $occupied = $city->occupied();
+            $isRoad = $type->category === 'road';
+            $land = [];
 
             foreach (Footprint::tiles($x, $y, $type->tile_width, $type->tile_height, $rotation) as $tile) {
                 $key = Footprint::key($tile['x'], $tile['y']);
 
-                if (! $this->inGrid($tile['x'], $tile['y'], $gridSize)) {
-                    throw new GameException('This building does not fit within the grid here.');
-                }
-                if (! isset($territory[$key])) {
-                    throw new GameException('Unlock this land first.');
-                }
                 if (isset($occupied[$key])) {
                     throw new GameException('This tile already has a building.', 409);
                 }
+                if (! $isRoad && Land::isWater($tile['x'], $tile['y'])) {
+                    throw new GameException('Only roads can cross the river.');
+                }
+                if (! isset($territory[$key])) {
+                    $land[] = $tile;
+                }
             }
 
-            $this->spend($city, $type->cost, 'Not enough budget to place this building.');
+            $cost = ($isRoad ? Roads::price($type->cost, $x, $y) : $type->cost) + $this->landPrice() * count($land);
+            $this->spend($city, $cost, 'Not enough budget to place this building.');
+            $this->addLand($city, $land);
 
             $building = $city->buildings()->create([
                 'tile_x' => $x, 'tile_y' => $y, 'building_type_id' => $type->id, 'rotation' => $rotation,
             ]);
 
-            return ['building' => $building->setRelation('type', $type)->toGame()];
+            return ['building' => $building->setRelation('type', $type)->toGame(), 'unlocked' => $land, 'total_cost' => $cost];
         });
     }
 
+    /** One level up for a building, one size wider for a road. */
     public function upgrade(City $city, int $x, int $y): array
     {
         return $this->locked($city, function (City $city) use ($x, $y) {
@@ -55,8 +64,14 @@ class BuildService
                 ?? throw new GameException('There is no building on this tile.', 404);
             $type = $building->type;
 
-            if (! Levels::isUpgradable($type->category)) {
-                throw new GameException('Roads cannot be upgraded. Place a wider road instead.');
+            if ($type->category === 'road') {
+                $wider = $type->widerRoad() ?? throw new GameException('This is already the widest road.', 409);
+                $cost = $building->wideningCost($wider);
+                $this->spend($city, $cost, 'Not enough budget to widen this road.');
+                $building->update(['building_type_id' => $wider->id]);
+                $building->setRelation('type', $wider);
+
+                return ['building' => $building->toGame(), 'cost' => $cost];
             }
 
             $cost = Levels::upgradeCost($type->cost, $building->level)
@@ -89,7 +104,7 @@ class BuildService
             $refund = 0.0;
             $removed = [];
             foreach ($targets as $building) {
-                $refund += Levels::refund($building->type->cost, $building->level);
+                $refund += $building->refund();
                 $removed[] = $building->toGame();
             }
 
@@ -101,7 +116,11 @@ class BuildService
         });
     }
 
-    /** Lays as much road over the area as the budget allows. */
+    /**
+     * Lays road along the tiles, in order, for as long as the money lasts. Land is
+     * bought where needed, bridges go over water, and narrower roads are widened
+     * for the difference in price.
+     */
     public function pave(City $city, BuildingType $type, array $tiles, int $rotation): array
     {
         if ($type->category !== 'road' || $type->tile_width !== 1 || $type->tile_height !== 1) {
@@ -111,37 +130,67 @@ class BuildService
         return $this->locked($city, function (City $city) use ($type, $tiles, $rotation) {
             $territory = $city->territory();
             $occupied = $city->occupied();
-            $free = [];
-            $lockedCount = 0;
+            $landPrice = $this->landPrice();
+            $total = 0.0;
+            $wanted = 0;
+            $new = $land = $widen = [];
 
             foreach ($tiles as $tile) {
                 $key = Footprint::key($tile['x'], $tile['y']);
-                if (! isset($territory[$key])) {
-                    $lockedCount++;
-                } elseif (! isset($occupied[$key])) {
-                    $free[] = $tile;
+                $standing = $occupied[$key] ?? null;
+
+                if ($standing && ($standing->type->category !== 'road' || $standing->type->lanes() >= $type->lanes())) {
+                    continue;
+                }
+
+                $wanted++;
+                $owned = isset($territory[$key]);
+                $cost = $standing ? $standing->wideningCost($type)
+                    : Roads::price($type->cost, $tile['x'], $tile['y']) + ($owned ? 0 : $landPrice);
+                if ($total + $cost > $city->budget) {
+                    break; // a road with holes in it is no use, so stop here
+                }
+
+                $total += $cost;
+                if ($standing) {
+                    $widen[$standing->id] = $standing;
+                } else {
+                    $new[] = $tile;
+                    if (! $owned) {
+                        $land[] = $tile;
+                    }
                 }
             }
 
-            if ($free === []) {
-                throw new GameException($lockedCount === count($tiles)
-                    ? 'Unlock this land before building roads on it.'
-                    : 'Every tile in this selection is already built on.');
+            if ($wanted === 0) {
+                throw new GameException('Every tile in this selection is already built on.');
+            }
+            if ($new === [] && $widen === []) {
+                throw new GameException('Not enough budget to build any road here.');
             }
 
-            $free = $this->affordable($city, $free, $type->cost, 'Not enough budget to build any road here.');
-            $total = $type->cost * count($free);
             $this->spend($city, $total, 'Not enough budget to build this road.');
+            $this->addLand($city, $land);
+            $city->buildings()->whereKey(array_keys($widen))->update(['building_type_id' => $type->id]);
 
-            $placed = $city->buildings()->createMany(array_map(fn (array $tile) => [
-                'tile_x' => $tile['x'], 'tile_y' => $tile['y'],
+            $rows = array_map(fn (array $tile) => [
+                'city_id' => $city->id, 'tile_x' => $tile['x'], 'tile_y' => $tile['y'],
                 'building_type_id' => $type->id, 'rotation' => $rotation,
-            ], $free));
+            ], $new);
+            foreach (array_chunk($rows, 200) as $chunk) {
+                DB::table('placed_buildings')->insert($chunk);
+            }
+
+            $placed = collect($rows)->map(fn (array $row) => $city->buildings()->make($row))
+                ->concat(collect($widen)->each->fill(['building_type_id' => $type->id]));
 
             return [
                 'placed' => $placed->map(fn ($road) => $road->setRelation('type', $type)->toGame())->all(),
-                'placed_count' => count($free),
-                'skipped_count' => count($tiles) - count($free),
+                'unlocked' => $land,
+                'built_count' => count($new),
+                'widened_count' => count($widen),
+                'placed_count' => count($placed),
+                'skipped_count' => count($tiles) - count($placed),
                 'total_cost' => $total,
             ];
         });
@@ -150,46 +199,44 @@ class BuildService
     public function unlock(City $city, int $x, int $y): array
     {
         return $this->locked($city, function (City $city) use ($x, $y) {
-            $config = GameConfig::values();
-            $territory = $city->territory();
-
-            if (! $this->inGrid($x, $y, (int) $config['grid_size'])) {
-                throw new GameException('Tile coordinates are out of range.');
-            }
-            if (isset($territory[Footprint::key($x, $y)])) {
+            if ($city->tiles()->where(['tile_x' => $x, 'tile_y' => $y])->exists()) {
                 throw new GameException('This tile is already unlocked.', 409);
             }
-            if (! Footprint::touches($x, $y, $territory)) {
-                throw new GameException('Unlock land next to your existing city first.');
-            }
 
-            $this->spend($city, (float) $config['tile_unlock_cost'], 'Not enough budget to unlock this tile.');
-            $city->tiles()->create(['tile_x' => $x, 'tile_y' => $y]);
+            $tile = ['x' => $x, 'y' => $y];
+            $this->spend($city, $this->landPrice(), 'Not enough budget to unlock this tile.');
+            $this->addLand($city, [$tile]);
 
-            return ['tile' => ['x' => $x, 'y' => $y]];
+            return ['tile' => $tile];
         });
     }
 
-    /** Buys as much of the area as is reachable and affordable. */
+    /** Buys as much of the area as the budget allows. */
     public function unlockArea(City $city, array $tiles): array
     {
         return $this->locked($city, function (City $city) use ($tiles) {
-            $price = (float) GameConfig::values()['tile_unlock_cost'];
-            $reachable = Footprint::reachable($tiles, $city->territory());
+            $territory = $city->territory();
+            $free = array_values(array_filter($tiles, fn (array $t) => ! isset($territory[Footprint::key($t['x'], $t['y'])])));
 
-            if ($reachable === []) {
-                throw new GameException('None of the selected tiles touch your city. Select land next to what you already own.');
+            if ($free === []) {
+                throw new GameException('You already own all of this land.');
             }
 
-            $bought = $this->affordable($city, $reachable, $price, 'Not enough budget to unlock any of these tiles.');
+            $price = $this->landPrice();
+            $count = $price > 0 ? (int) floor($city->budget / $price) : count($free);
+            if ($count <= 0) {
+                throw new GameException('Not enough budget to unlock any of these tiles.');
+            }
+
+            $bought = array_slice($free, 0, $count);
             $total = $price * count($bought);
             $this->spend($city, $total, 'Not enough budget to unlock these tiles.');
-            $city->tiles()->createMany(array_map(fn ($t) => ['tile_x' => $t['x'], 'tile_y' => $t['y']], $bought));
+            $this->addLand($city, $bought);
 
             return [
                 'unlocked' => $bought,
                 'unlocked_count' => count($bought),
-                'skipped_count' => count($tiles) - count($bought),
+                'skipped_count' => count($free) - count($bought),
                 'total_cost' => $total,
             ];
         });
@@ -216,19 +263,18 @@ class BuildService
         $city->save();
     }
 
-    private function affordable(City $city, array $tiles, float $price, string $refusal): array
+    private function landPrice(): float
     {
-        $count = $price > 0 ? (int) floor($city->budget / $price) : count($tiles);
-
-        if ($count <= 0) {
-            throw new GameException($refusal);
-        }
-
-        return array_slice($tiles, 0, $count);
+        return (float) GameConfig::values()['tile_unlock_cost'];
     }
 
-    private function inGrid(int $x, int $y, int $gridSize): bool
+    /** @param list<array{x: int, y: int}> $tiles */
+    private function addLand(City $city, array $tiles): void
     {
-        return $x >= 0 && $x < $gridSize && $y >= 0 && $y < $gridSize;
+        foreach (array_chunk($tiles, 200) as $chunk) {
+            DB::table('city_tiles')->insert(array_map(fn (array $tile) => [
+                'city_id' => $city->id, 'tile_x' => $tile['x'], 'tile_y' => $tile['y'],
+            ], $chunk));
+        }
     }
 }

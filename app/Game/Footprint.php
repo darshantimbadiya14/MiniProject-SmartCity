@@ -33,48 +33,4 @@ final class Footprint
 
         return $tiles;
     }
-
-    /** @param array<string, mixed> $territory keyed by "x,y" */
-    public static function touches(int $x, int $y, array $territory): bool
-    {
-        return isset($territory[self::key($x - 1, $y)])
-            || isset($territory[self::key($x + 1, $y)])
-            || isset($territory[self::key($x, $y - 1)])
-            || isset($territory[self::key($x, $y + 1)]);
-    }
-
-    /**
-     * The requested tiles that can be reached from owned land, in an order where
-     * each one touches territory already reached. A partial purchase therefore
-     * still leaves a connected city.
-     *
-     * @param  list<array{x: int, y: int}>  $requested
-     * @param  array<string, mixed>  $owned
-     * @return list<array{x: int, y: int}>
-     */
-    public static function reachable(array $requested, array $owned): array
-    {
-        $pending = [];
-        foreach ($requested as $tile) {
-            $key = self::key($tile['x'], $tile['y']);
-            if (! isset($owned[$key])) {
-                $pending[$key] = $tile;
-            }
-        }
-
-        $ordered = [];
-        do {
-            $grew = false;
-            foreach ($pending as $key => $tile) {
-                if (self::touches($tile['x'], $tile['y'], $owned)) {
-                    $ordered[] = $tile;
-                    $owned[$key] = true;
-                    unset($pending[$key]);
-                    $grew = true;
-                }
-            }
-        } while ($grew && $pending !== []);
-
-        return $ordered;
-    }
 }

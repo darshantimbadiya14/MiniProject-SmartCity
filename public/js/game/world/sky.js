@@ -98,11 +98,34 @@ export class Sky {
         this.sun = new THREE.DirectionalLight(0xffffff, 3);
         this.sun.castShadow = true;
         this.sun.shadow.mapSize.set(2048, 2048);
-        Object.assign(this.sun.shadow.camera, { left: -17, right: 17, top: 17, bottom: -17, near: 1, far: 90 });
         this.sun.shadow.bias = -0.0004;
-        this.sun.shadow.normalBias = 0.025;
         this.fill = new THREE.HemisphereLight(0xffffff, 0x5b6b45, 1);
         scene.add(this.sun, this.sun.target, this.fill);
+    }
+
+    /**
+     * Keeps the shadows around whatever the camera looks at: tight and sharp up
+     * close, wide from far away. Returns true when they need redrawing.
+     */
+    follow(target, distance) {
+        const reach = Math.min(36, Math.max(9, distance * 0.85));
+        const seen = this.lit;
+        if (seen && Math.hypot(seen.x - target.x, seen.z - target.z) < seen.reach * 0.14 && reach < seen.reach * 1.02 && reach > seen.reach * 0.6) {
+            return false;
+        }
+        this.lit = { x: target.x, z: target.z, reach: reach * 1.15 };
+        this.aim();
+        return true;
+    }
+
+    aim() {
+        const { x, z, reach } = this.lit || { x: 0, z: 0, reach: 17 };
+        const { sun } = this;
+        Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 80 + reach * 2 });
+        sun.shadow.camera.updateProjectionMatrix();
+        sun.shadow.normalBias = 0.012 + reach * 0.0009;
+        sun.target.position.set(x, 0, z);
+        sun.position.copy(this.uniforms.uSunDir.value).multiplyScalar(40 + reach).add(sun.target.position);
     }
 
     /** Returns true when the light moved enough for shadows to need redrawing. */
@@ -131,8 +154,8 @@ export class Sky {
         const arc = isDay ? (hour - 5.4) / 13.6 : ((hour + 24 - 19) % 24) / 10.4;
         const height = Math.sin(arc * Math.PI) * (isDay ? 1 : 0.8) + 0.14;
         const swing = (arc - 0.5) * 2.3;
-        const direction = u.uSunDir.value.set(-Math.sin(swing), height, 0.55 * Math.cos(swing)).normalize();
-        this.sun.position.copy(direction).multiplyScalar(45);
+        u.uSunDir.value.set(-Math.sin(swing), height, 0.55 * Math.cos(swing)).normalize();
+        this.aim();
         this.sun.color.copy(u.uSun.value);
         this.sun.intensity = mix('sunPower') * smoothstep(0, 0.05, Math.min(arc, 1 - arc) + 0.012);
 

@@ -16,7 +16,7 @@ class DatabaseSeeder extends Seeder
         $types = [
             ['road', 'Road (2-Lane)', 'road', 100, 0, 0, 0, 0, 1, 1],
             ['road_4lane', 'Road (4-Lane)', 'road', 250, 0, 0, 0, 0, 1, 1],
-            ['road_6lane', 'Road (6-Lane)', 'road', 450, 0, 0, 0, 0, 1, 1],
+            ['road_6lane', 'Highway (6-Lane)', 'road', 450, 0, 0, 0, 0, 1, 1],
             ['house', 'House', 'residential', 1000, 1, 0, 10, 0, 1, 1],
             ['apartment', 'Apartment', 'residential', 4000, 6, 0, 50, -1, 1, 1],
             ['shop', 'Shop', 'commercial', 2000, 10, 40, 0, 1, 1, 1],

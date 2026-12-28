@@ -1,14 +1,22 @@
 /**
- * The shape of the land: pure maths, no rendering. Everything here is
- * deterministic, so every player's valley looks the same on every visit.
+ * The shape of the land: pure maths, no rendering. The world has no edge. Every
+ * height and river comes from a formula, so it is the same on every visit.
  */
 
-export const GRID_SIZE = 20;
+/** Tile 0,0 sits this far from the middle of the scene. */
+const ORIGIN = 9.5;
+
+/** Furthest tile the server accepts. */
+export const LIMIT = 1000000;
 
 export const tileKey = (x, y) => x + ',' + y;
 
 export function tileCenter(x, y) {
-    return { x: x - GRID_SIZE / 2 + 0.5, z: y - GRID_SIZE / 2 + 0.5 };
+    return { x: x - ORIGIN, z: y - ORIGIN };
+}
+
+export function tileAt(x, z) {
+    return { x: Math.floor(x + ORIGIN + 0.5), y: Math.floor(z + ORIGIN + 0.5) };
 }
 
 /** Width and height swap when a structure is rotated a quarter turn. */
@@ -34,94 +42,9 @@ export function footprintCenter(x, y, width, height, rotation) {
 
 export function seededRandom(x, y, salt) {
     let seed = (x * 374761393 + y * 668265263 + (salt || 0) * 2147483647) | 0;
-    seed = (seed ^ (seed >>> 13)) * 1274126177;
-    seed = seed ^ (seed >>> 16);
+    seed = Math.imul(seed ^ (seed >>> 13), 1274126177);
+    seed ^= seed >>> 16;
     return ((seed >>> 0) % 100000) / 100000;
-}
-
-const TERRAIN_INNER_RADIUS = 15;
-const TERRAIN_OUTER_RADIUS = 40;
-
-// ---- River course ----
-// Defined at module scope because terrainHeight() carves a valley along it: the
-// river has to sit *in* the land, not painted on top of whatever hill it crosses.
-
-// Arcs past the city close enough to be a real landmark (roughly 22-30 units out,
-// with the play area only reaching ~14) without ever touching buildable land.
-const RIVER_CONTROL_POINTS = [
-    [-58, -40], [-44, -30], [-33, -18], [-26, -4],
-    [-24, 11], [-27, 24], [-20, 36], [-6, 44], [12, 49], [30, 52],
-];
-
-export const RIVER_HALF_WIDTH = 2.6;   // water surface
-export const RIVER_BANK_WIDTH = 5.2;   // where the valley walls ease back to normal land
-const RIVER_DEPTH = 2.1;
-
-function catmullRom(p0, p1, p2, p3, t) {
-    const t2 = t * t;
-    const t3 = t2 * t;
-    return 0.5 * ((2 * p1) + (-p0 + p2) * t
-        + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
-        + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
-}
-
-// Dense polyline along the course, used for both the distance field and the mesh.
-export const RIVER_SAMPLES = (function buildRiverSamples() {
-    const pts = RIVER_CONTROL_POINTS;
-    const samples = [];
-    const stepsPerSegment = 14;
-
-    for (let i = 0; i < pts.length - 1; i++) {
-        const p0 = pts[Math.max(i - 1, 0)];
-        const p1 = pts[i];
-        const p2 = pts[i + 1];
-        const p3 = pts[Math.min(i + 2, pts.length - 1)];
-
-        for (let s = 0; s < stepsPerSegment; s++) {
-            const t = s / stepsPerSegment;
-            samples.push({
-                x: catmullRom(p0[0], p1[0], p2[0], p3[0], t),
-                z: catmullRom(p0[1], p1[1], p2[1], p3[1], t),
-                // 0 at the source, 1 at the mouth — the river widens as it flows.
-                flow: (i + t) / (pts.length - 1),
-            });
-        }
-    }
-    samples.push({ x: pts[pts.length - 1][0], z: pts[pts.length - 1][1], flow: 1 });
-
-    return samples;
-})();
-
-// Bounding box of the whole course, so the per-vertex distance test can bail out
-// immediately for the vast majority of the terrain that is nowhere near water.
-const RIVER_BOUNDS = (function () {
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    RIVER_SAMPLES.forEach(function (s) {
-        if (s.x < minX) { minX = s.x; }
-        if (s.x > maxX) { maxX = s.x; }
-        if (s.z < minZ) { minZ = s.z; }
-        if (s.z > maxZ) { maxZ = s.z; }
-    });
-    return { minX: minX, maxX: maxX, minZ: minZ, maxZ: maxZ };
-})();
-
-export function distanceToRiver(x, z) {
-    const margin = 12;
-    if (x < RIVER_BOUNDS.minX - margin || x > RIVER_BOUNDS.maxX + margin
-        || z < RIVER_BOUNDS.minZ - margin || z > RIVER_BOUNDS.maxZ + margin) {
-        return Infinity;
-    }
-
-    let best = Infinity;
-    for (let i = 0; i < RIVER_SAMPLES.length; i++) {
-        const dx = x - RIVER_SAMPLES[i].x;
-        const dz = z - RIVER_SAMPLES[i].z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 < best) {
-            best = d2;
-        }
-    }
-    return Math.sqrt(best);
 }
 
 export function smoothstep(edge0, edge1, value) {
@@ -129,124 +52,89 @@ export function smoothstep(edge0, edge1, value) {
     return t * t * (3 - 2 * t);
 }
 
-// ---- Mountains ----
-// Built into the terrain heightfield rather than dropped on top as separate cone
-// meshes. Cones read as flat triangles no matter how they are shaded; a smooth
-// radial profile with angular ridges and surface noise gives rounded, organic
-// massifs that blend seamlessly into the surrounding hills.
+// ---- Rivers ---------------------------------------------------------------
+// The same formula as App\Game\Land. The server decides what is water, so the two
+// must stay identical: only whole numbers and + - * / sqrt.
 
-const MOUNTAIN_PEAKS = (function buildPeaks() {
-    const peaks = [];
-    const count = 16;
+const PRIME = 10007;
 
-    for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + (seededRandom(i, 810, 1) - 0.5) * 0.5;
-        const distance = 54 + seededRandom(i, 810, 2) * 30;
-
-        peaks.push({
-            x: Math.cos(angle) * distance,
-            z: Math.sin(angle) * distance,
-            height: 11 + seededRandom(i, 810, 3) * 14,
-            radius: 15 + seededRandom(i, 810, 4) * 12,
-            seed: seededRandom(i, 810, 5) * Math.PI * 2,
-        });
-
-        // A lower shoulder leaning against most peaks, so ridgelines form instead
-        // of a ring of isolated bumps.
-        if (seededRandom(i, 810, 6) > 0.35) {
-            const shoulderAngle = angle + (seededRandom(i, 810, 7) - 0.5) * 0.55;
-            const shoulderDist = distance * (0.82 + seededRandom(i, 810, 8) * 0.3);
-            peaks.push({
-                x: Math.cos(shoulderAngle) * shoulderDist,
-                z: Math.sin(shoulderAngle) * shoulderDist,
-                height: 6 + seededRandom(i, 810, 9) * 7,
-                radius: 11 + seededRandom(i, 810, 10) * 8,
-                seed: seededRandom(i, 810, 11) * Math.PI * 2,
-            });
-        }
-    }
-
-    return peaks;
-})();
-
-function mountainHeightAt(x, z) {
-    let total = 0;
-
-    for (let i = 0; i < MOUNTAIN_PEAKS.length; i++) {
-        const peak = MOUNTAIN_PEAKS[i];
-        const dx = x - peak.x;
-        const dz = z - peak.z;
-        const distanceSquared = dx * dx + dz * dz;
-
-        if (distanceSquared >= peak.radius * peak.radius) {
-            continue;
-        }
-
-        const distance = Math.sqrt(distanceSquared);
-        const angle = Math.atan2(dz, dx);
-
-        // Ridges push the outline in and out with angle so it is never a circle.
-        const ridge = 1
-            + Math.sin(angle * 3 + peak.seed) * 0.22
-            + Math.sin(angle * 5 - peak.seed * 1.7) * 0.12;
-
-        const effectiveRadius = peak.radius * Math.max(ridge, 0.4);
-        const t = Math.min(distance / effectiveRadius, 1);
-
-        // Rounded at the summit AND where it meets the ground — the key difference
-        // from a cone, which is sharp at both.
-        const profile = 1 - smoothstep(0, 1, t);
-
-        // Coarse and fine surface relief so the slopes are not glassy.
-        const relief = 1
-            + Math.sin(x * 0.16 + peak.seed) * Math.cos(z * 0.14 - peak.seed) * 0.13
-            + Math.sin(x * 0.42 - peak.seed * 2) * Math.cos(z * 0.38 + peak.seed) * 0.06;
-
-        total += peak.height * profile * relief;
-    }
-
-    return Math.max(total, 0);
+function lattice(x, y, seed) {
+    let n = (x * 73 + y * 179 + 1013 + seed) % PRIME;
+    n = n < 0 ? n + PRIME : n;
+    n = (n * n * 7 + n * 131 + 17) % PRIME;
+    n = (n * n * 3 + n * 4177 + 911) % PRIME;
+    n = (n * n * 11 + n * 59 + 6353) % PRIME;
+    return n / 5003 - 1;
 }
 
-export function terrainHeight(x, z) {
-    const dist = Math.sqrt(x * x + z * z);
-    const t = smoothstep(TERRAIN_INNER_RADIUS, TERRAIN_OUTER_RADIUS, dist);
-    const falloff = t;
+const slope = [0, 0];
 
-    // Layered sines give the broad shape; the last two add finer, less regular
-    // detail so the hills do not read as an obvious repeating wave.
-    const hills =
-        Math.sin(x * 0.08) * Math.cos(z * 0.07) * 2.6 +
-        Math.sin(x * 0.035 + 1.3) * Math.cos(z * 0.04 - 0.7) * 4.2 +
-        Math.sin(x * 0.15 - 0.4) * Math.cos(z * 0.13 + 0.9) * 1.1 +
-        Math.sin(x * 0.27 + 2.1) * Math.cos(z * 0.31 - 1.4) * 0.45 +
-        Math.sin((x + z) * 0.19 + 0.6) * 0.35;
+/** Smooth noise between -1 and 1. Its slope is left in `slope`. */
+function noise(x, y, seed) {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = x - ix;
+    const fy = y - iy;
+    const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+    const v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const a = lattice(ix, iy, seed);
+    const k1 = lattice(ix + 1, iy, seed) - a;
+    const c = lattice(ix, iy + 1, seed);
+    const k2 = c - a;
+    const k3 = a - (k1 + a) - c + lattice(ix + 1, iy + 1, seed);
+    slope[0] = 30 * fx * fx * (fx * (fx - 2) + 1) * (k1 + k3 * v);
+    slope[1] = 30 * fy * fy * (fy * (fy - 2) + 1) * (k2 + k3 * u);
+    return a + k1 * u + k2 * v + k3 * u * v;
+}
 
-    // Baseline sits just under GROUND_Y so the playable plane and the surrounding
-    // terrain meet almost flush instead of stepping.
-    const raised = Math.max(hills, -0.4);
-    let height = raised * falloff;
+/** A tile whose centre is closer than this to the middle of a river is water. */
+export const RIVER_REACH = 2.3;
+export const WATER_LEVEL = -0.2;
+const RIVER_BED = 0.85;
 
-    // Mountains ride on top of the rolling hills, faded in by the same radial
-    // falloff so nothing can ever rise inside the buildable area.
-    height += mountainHeightAt(x, z) * falloff;
+function distanceInTiles(tx, ty) {
+    const x = tx + 117;
+    const y = ty + 546;
+    const a = noise(x / 46, y / 46, 0);
+    const ax = slope[0];
+    const ay = slope[1];
+    const b = noise(x / 17, y / 17, 5000);
+    const dx = ax / 46 + 0.35 * slope[0] / 17;
+    const dy = ay / 46 + 0.35 * slope[1] / 17;
+    return Math.abs(a + 0.35 * b) / Math.max(0.012, Math.sqrt(dx * dx + dy * dy));
+}
 
-    // Carve the valley. Full depth under the water, easing back out to the banks.
-    // Deliberately NOT scaled by the radial falloff: the river must have a real
-    // bed at every point along its course, otherwise the water surface floats
-    // above the ground where the terrain has not risen yet. The course never
-    // comes within ~24 units of the origin, so this cannot trench the play area.
-    const riverDist = distanceToRiver(x, z);
-    if (riverDist < RIVER_BANK_WIDTH) {
-        const carve = 1 - smoothstep(RIVER_HALF_WIDTH, RIVER_BANK_WIDTH, riverDist);
-        height -= RIVER_DEPTH * carve;
+/** Rough distance from a point in the scene to the middle of the nearest river. */
+export const riverDistance = (x, z) => distanceInTiles(x + ORIGIN, z + ORIGIN);
+
+export const isWater = (x, y) => distanceInTiles(x, y) < RIVER_REACH;
+
+// ---- Hills ----------------------------------------------------------------
+
+/**
+ * Height of untouched land. Never below zero except in a river bed, and flat for
+ * a while beside water, so valleys make natural places to build.
+ */
+export function wildHeight(x, z, river = riverDistance(x, z)) {
+    if (river < RIVER_REACH - 0.45) {
+        return -RIVER_BED * (1 - smoothstep(0.7, RIVER_REACH - 0.45, river));
     }
-
-    return height;
+    const away = smoothstep(4, 15, river);
+    if (away === 0) {
+        return 0;
+    }
+    const broad = noise(x / 31 + 3.7, z / 31 - 8.2, 2100) + 0.12;
+    if (broad <= 0) {
+        return 0;
+    }
+    const knolls = noise(x / 11, z / 11, 3300) * 0.28 + noise(x / 4.3, z / 4.3, 4100) * 0.06;
+    return Math.max(0, broad * broad * (3.4 + knolls * 3) + knolls * smoothstep(0, 0.4, broad)) * away;
 }
 
-// Water surface: sits inside the carved bed, below the top of the banks.
-export function riverSurfaceHeight(x, z) {
-    return terrainHeight(x, z) + RIVER_DEPTH * 0.62;
+/** 0 to 1: how wooded a place is. */
+export function woodland(x, z) {
+    return smoothstep(-0.25, 0.55, noise(x / 13 + 40, z / 13 + 11, 6100) + noise(x / 5, z / 5, 7300) * 0.45);
 }
 
+/** 0 to 1: patches of greener and drier grass. */
+export const meadow = (x, z) => noise(x / 9 - 5, z / 9 + 21, 8200) * 0.5 + 0.5;

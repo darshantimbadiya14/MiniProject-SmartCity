@@ -1,11 +1,14 @@
 # Smart City Simulator
 
-A 3D city-building game that runs in the browser. Players found a city, get a plot of land and a starting budget, and grow it by laying roads, placing buildings and buying more land. Every choice affects the budget, population, happiness and score.
+A 3D city-building game that runs in the browser. Players found a city, get a plot of land and a starting budget, and grow it as far as they like in every direction. Every choice affects the budget, population, traffic, happiness and score.
 
 ## Features
 
-- **3D world** on a 20×20 map, with a river valley, day and night, moving traffic and lit windows
-- **14 building types** with three upgrade levels each
+- **Endless 3D world** with rivers, hills, woods, day and night. Buy land and build anywhere on it
+- **Working traffic**: vehicles have destinations, keep to their lanes, hold their distance and wait at junctions. People use the pavements and zebra crossings
+- **Congestion that matters**: jams cost income and happiness. Widen a street from 2 to 4 or 6 lanes to clear them, and see the difference in the traffic view
+- **Bridges**: any road drawn over water becomes one
+- **11 building types** with three upgrade levels each, and three widths of road
 - **Roads that join up** into bends, junctions and squares. Drag to lay them
 - **Area selection** to buy, pave or clear many tiles at once
 - **Live economy**: income, upkeep, housing and a tax rate each player sets
@@ -64,7 +67,9 @@ Sign in at `/admin/login`. After that, you can make other players admins from th
 | Move around | Right-drag, WASD or arrow keys | One finger |
 | Zoom | Scroll | Pinch |
 | Lay a road | Pick a road, then drag | The same |
-| Rotate a building | Q and E | Rotate buttons |
+| Widen a road | Drag a wider road over it, or click it | The same |
+| See the traffic | T, or the traffic figure at the top | The traffic figure |
+| Rotate a building | Q and E. It faces the nearest road by itself | Rotate buttons |
 | Select an area | Shift and drag | **Select area**, then drag |
 | Cancel | Esc | Close button |
 
@@ -73,15 +78,23 @@ If the game runs slowly, choose **Fast** under Graphics in the menu.
 ## Project structure
 
 ```
-app/Game/          Rules: levels, economy, footprints
+app/Game/          Rules: levels, economy, footprints, land, roads, traffic
 app/Services/      Building, land and city updates
 app/Http/          Pages, game API and admin
 database/          Tables, building types and settings
 resources/views/   Pages
-public/js/game/    The game: interface in the root, 3D engine in world/
+public/js/game/    The game: interface in the root, 3D engine and street life in world/
 public/css/        Styles
 tests/             Automated tests
 ```
+
+## How traffic works
+
+Each resident makes trips to workplaces, shops and services, nearer ones first. The server (`app/Game/Traffic.php`) sends those trips along the quickest roads, compares the load on every tile with what it can carry, and turns the delay into one figure, the traffic flow. Below 100%, businesses earn less and people are less happy. A business with no road beside it earns 25% less.
+
+The vehicles on screen (`public/js/game/world/traffic.js`) follow the same roads and gather where the server reports queues.
+
+The river is worked out by the same formula in `app/Game/Land.php` and `public/js/game/world/shape.js`. If you change one, change the other: `tests/Unit/LandTest.php` will remind you.
 
 ## Tests
 

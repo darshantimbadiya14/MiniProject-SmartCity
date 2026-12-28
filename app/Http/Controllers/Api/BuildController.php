@@ -4,10 +4,10 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\GameException;
 use App\Game\Footprint;
+use App\Game\Land;
 use App\Http\Controllers\Controller;
 use App\Models\BuildingType;
 use App\Models\City;
-use App\Models\GameConfig;
 use App\Services\BuildService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +15,8 @@ use Illuminate\Validation\Rule;
 
 class BuildController extends Controller
 {
+    private const MAX_AREA = 1600;
+
     public function __construct(private readonly BuildService $build) {}
 
     public function place(Request $request): JsonResponse
@@ -33,7 +35,9 @@ class BuildController extends Controller
         $result = $this->build->upgrade($this->city($request), (int) $input['tile_x'], (int) $input['tile_y']);
         $building = $result['building'];
 
-        return $this->success($result, "{$building['name']} upgraded to level {$building['level']}.");
+        return $this->success($result, $building['upgradable']
+            ? "{$building['name']} upgraded to level {$building['level']}."
+            : "Widened to {$building['name']}.");
     }
 
     public function demolish(Request $request): JsonResponse
@@ -74,7 +78,14 @@ class BuildController extends Controller
         );
         $skipped = $result['skipped_count'];
 
-        return $this->success($result, "Built {$result['placed_count']} road tiles."
+        $tiles = fn (int $count) => $count.($count === 1 ? ' road tile' : ' road tiles');
+
+        $done = array_filter([
+            $result['built_count'] > 0 ? 'Built '.$tiles($result['built_count']).'.' : null,
+            $result['widened_count'] > 0 ? 'Widened '.$tiles($result['widened_count']).'.' : null,
+        ]);
+
+        return $this->success($result, implode(' ', $done)
             .($skipped > 0 ? " {$skipped} skipped." : ''));
     }
 
@@ -101,7 +112,7 @@ class BuildController extends Controller
 
     private function tileRules(): array
     {
-        return ['tile_x' => ['required', 'integer'], 'tile_y' => ['required', 'integer']];
+        return array_fill_keys(['tile_x', 'tile_y'], ['required', 'integer', 'between:'.-Land::LIMIT.','.Land::LIMIT]);
     }
 
     private function typeRules(): array
@@ -115,21 +126,21 @@ class BuildController extends Controller
     /** @return list<array{x: int, y: int}> the unique tiles of an area request */
     private function area(Request $request): array
     {
-        $max = (int) GameConfig::values()['grid_size'] - 1;
-        $message = 'Provide between 1 and 400 valid tiles inside the grid.';
-
-        $input = $request->validate([
-            'tiles' => ['required', 'array', 'max:400'],
-            'tiles.*.x' => ['required', 'integer', "between:0,{$max}"],
-            'tiles.*.y' => ['required', 'integer', "between:0,{$max}"],
-        ], array_fill_keys([
-            'tiles.required', 'tiles.array', 'tiles.max', 'tiles.*.x.required', 'tiles.*.x.integer',
-            'tiles.*.x.between', 'tiles.*.y.required', 'tiles.*.y.integer', 'tiles.*.y.between',
-        ], $message));
+        // Checked by hand: the validator takes seconds over a thousand tiles.
+        $tiles = $request->input('tiles');
+        $refusal = new GameException('Select between 1 and '.self::MAX_AREA.' tiles at a time.');
+        if (! is_array($tiles) || $tiles === [] || count($tiles) > self::MAX_AREA) {
+            throw $refusal;
+        }
 
         $unique = [];
-        foreach ($input['tiles'] as $tile) {
-            $unique[Footprint::key((int) $tile['x'], (int) $tile['y'])] = ['x' => (int) $tile['x'], 'y' => (int) $tile['y']];
+        foreach ($tiles as $tile) {
+            $x = filter_var($tile['x'] ?? null, FILTER_VALIDATE_INT);
+            $y = filter_var($tile['y'] ?? null, FILTER_VALIDATE_INT);
+            if ($x === false || $y === false || max(abs($x), abs($y)) > Land::LIMIT) {
+                throw $refusal;
+            }
+            $unique[Footprint::key($x, $y)] = ['x' => $x, 'y' => $y];
         }
 
         return array_values($unique);

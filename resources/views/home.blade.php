@@ -1,4 +1,4 @@
-<x-layout :css="['site']" class="home" description="A city-building game in your browser. Lay roads, build homes and businesses, and grow an empty valley into a metropolis.">
+<x-layout :css="['site']" class="home" description="A city-building game in your browser. Lay roads, bridge rivers, keep the traffic moving, and grow an empty valley into a metropolis with no limits.">
     <section class="hero" data-time="day">
         @foreach (['day' => 'The city in the morning', 'dusk' => '', 'night' => ''] as $time => $alt)
             <img class="hero-scene" data-scene="{{ $time }}" alt="{{ $alt }}" width="2000" height="1125"
@@ -9,7 +9,7 @@
         <div class="gantry">
             <div class="gantry-board sign">
                 <h1>Smart City Simulator</h1>
-                <p>One empty valley. Lay the roads, house the people, balance the books, and see how far your city grows.</p>
+                <p>Land without end. Lay the roads, bridge the rivers, keep the traffic moving, and see how far your city grows.</p>
                 <div class="gantry-actions">
                     @auth
                         <a class="btn btn-big" href="{{ route('play') }}">Return to your city</a>
@@ -64,10 +64,11 @@
         <div class="tour-map">
             <img src="{{ asset('img/scene-above.webp') }}" alt="A city seen from above" width="2000" height="1125" loading="lazy">
             <ol>
-                <li style="--x: 13%; --y: 54%"><b>Homes</b> decide how many people can move in.</li>
-                <li style="--x: 53%; --y: 28%"><b>Business</b> brings in money, but nobody loves living beside a factory.</li>
-                <li style="--x: 37%; --y: 66%"><b>Parks and stadiums</b> lift the mood, and happy cities fill up faster.</li>
-                <li style="--x: 78%; --y: 59%"><b>Taxes</b> are yours to set. Push too hard and people pack their bags.</li>
+                <li style="--x: 37.5%; --y: 80%"><b>Homes</b> decide how many people can move in.</li>
+                <li style="--x: 55%; --y: 34%"><b>Business</b> brings in money, but nobody loves living beside a factory.</li>
+                <li style="--x: 56%; --y: 65%"><b>Parks and stadiums</b> lift the mood, and happy cities fill up faster.</li>
+                <li style="--x: 79%; --y: 55%"><b>Taxes</b> are yours to set. Push too hard and people pack their bags.</li>
+                <li style="--x: 19%; --y: 25%"><b>Roads and bridges</b> carry it all. Widen them before jams cost you.</li>
             </ol>
         </div>
     </section>
@@ -80,7 +81,7 @@
                 <p>Between them they have {{ number_format($stats['buildings']) }} {{ Str::plural('structure', $stats['buildings']) }} and {{ number_format($stats['population']) }} {{ Str::plural('resident', $stats['population']) }}. There is room for yours.</p>
             @else
                 <h2>The first city could be yours</h2>
-                <p>Nobody has broken ground yet. There is a whole valley waiting.</p>
+                <p>Nobody has broken ground yet. There is land in every direction.</p>
             @endif
             <a class="btn btn-big" href="{{ route(auth()->check() ? 'play' : 'register') }}">{{ auth()->check() ? 'Back to work' : 'Break ground' }}</a>
         </div>

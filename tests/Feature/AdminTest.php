@@ -83,11 +83,11 @@ class AdminTest extends TestCase
     {
         $this->admin();
 
-        $this->put('admin/settings', ['tile_unlock_cost' => 750, 'grid_size' => 99])->assertSessionHasNoErrors();
+        $this->put('admin/settings', ['tile_unlock_cost' => 750, 'made_up' => 99])->assertSessionHasNoErrors();
         $this->put('admin/settings', ['tax_rate' => 0.9])->assertSessionHasErrors('tax_rate');
 
         $this->assertSame('750', GameConfig::values()['tile_unlock_cost']);
-        $this->assertSame('20', GameConfig::values()['grid_size']);
+        $this->assertArrayNotHasKey('made_up', GameConfig::values());
         $this->assertSame('0.10', GameConfig::values()['tax_rate']);
     }
 }

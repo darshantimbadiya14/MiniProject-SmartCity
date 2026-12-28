@@ -3,7 +3,10 @@
 namespace App\Services;
 
 use App\Game\Economy;
+use App\Game\Land;
 use App\Game\Levels;
+use App\Game\Roads;
+use App\Game\Traffic;
 use App\Models\City;
 use App\Models\GameConfig;
 use App\Models\PlacedBuilding;
@@ -18,6 +21,8 @@ class CityService
      * move, and without this each refresh would move in an extra resident.
      */
     private const MIN_TICK_SECONDS = 5;
+
+    public function __construct(private readonly TrafficService $traffic) {}
 
     /** The player's city, founded on the spot if they do not have one yet. */
     public function cityFor(User $user): City
@@ -47,13 +52,11 @@ class CityService
                 'last_ticked_at' => now(),
             ]);
 
-            $gridSize = (int) $config['grid_size'];
             $radius = (int) $config['starting_unlock_radius'];
-            $centre = intdiv($gridSize, 2);
             $tiles = [];
 
-            for ($x = max(0, $centre - $radius); $x <= min($gridSize - 1, $centre + $radius); $x++) {
-                for ($y = max(0, $centre - $radius); $y <= min($gridSize - 1, $centre + $radius); $y++) {
+            for ($x = Land::START - $radius; $x <= Land::START + $radius; $x++) {
+                for ($y = Land::START - $radius; $y <= Land::START + $radius; $y++) {
                     $tiles[] = ['tile_x' => $x, 'tile_y' => $y];
                 }
             }
@@ -71,7 +74,7 @@ class CityService
 
         return DB::transaction(function () use ($city, $config) {
             $city = City::query()->whereKey($city->id)->lockForUpdate()->firstOrFail();
-            $totals = $this->totals($city->buildings()->with('type')->get(), (int) $config['happiness_base']);
+            $totals = $this->totals($city, (int) $config['happiness_base']);
 
             $elapsed = max(0, (int) $city->last_ticked_at->diffInSeconds(now()));
             $interval = (float) $config['tick_interval_seconds'];
@@ -104,10 +107,10 @@ class CityService
     }
 
     /** A city's finances as they stand, without moving time forward. */
-    public function economy(City $city): array
+    public function economy(City $city, ?Collection $buildings = null): array
     {
         $config = GameConfig::values();
-        $totals = $this->totals($city->buildings()->with('type')->get(), (int) $config['happiness_base']);
+        $totals = $this->totals($city, (int) $config['happiness_base'], $buildings);
         $tax = Economy::taxRevenue($city->population, $city->tax_rate);
         $score = $this->score($totals, $city->population);
 
@@ -125,6 +128,15 @@ class CityService
             'net_per_tick' => round($totals['income'] + $tax - $totals['upkeep'], 2),
             'tick_interval_seconds' => (float) $config['tick_interval_seconds'],
             'score_parts' => $score['parts'],
+            'traffic' => [
+                'flow' => $totals['traffic']['flow'],
+                'trips' => $totals['traffic']['trips'],
+                'stranded' => $totals['traffic']['stranded'],
+                'congested' => $totals['traffic']['congested'],
+                'happiness_cost' => $totals['mood_cost'],
+                'income_cost' => round($totals['potential'] - $totals['income'], 2),
+                'unserved' => $totals['unserved'],
+            ],
         ];
     }
 
@@ -133,13 +145,18 @@ class CityService
     {
         $config = GameConfig::values();
 
+        $buildings = $city->buildings()->with('type')->get();
+        $traffic = $this->traffic->measure($city, $buildings, $city->population);
+
         return [
             'city' => $this->summary($city),
-            'economy' => $this->economy($city),
+            'economy' => $this->economy($city, $buildings),
             'unlocked_tiles' => $city->tiles()->get()->map(fn ($t) => ['x' => $t->tile_x, 'y' => $t->tile_y])->all(),
-            'placed_buildings' => $city->buildings()->with('type')->get()->map->toGame()->all(),
+            'placed_buildings' => $buildings->map->toGame()->all(),
+            // An object even when empty, so the client can always look tiles up.
+            'traffic_loads' => (object) $traffic['loads'],
             'tile_unlock_cost' => (float) $config['tile_unlock_cost'],
-            'grid_size' => (int) $config['grid_size'],
+            'bridge_factor' => Roads::BRIDGE_FACTOR,
             'max_building_level' => Levels::MAX,
         ];
     }
@@ -158,17 +175,23 @@ class CityService
         ];
     }
 
-    /** @param Collection<int, PlacedBuilding> $buildings */
-    private function totals(Collection $buildings, int $happinessBase): array
+    /** @param  Collection<int, PlacedBuilding>|null  $buildings  when they are already loaded */
+    private function totals(City $city, int $happinessBase, ?Collection $buildings = null): array
     {
-        $totals = ['income' => 0.0, 'upkeep' => 0.0, 'capacity' => 0, 'parks' => 0, 'count' => $buildings->count()];
+        $buildings ??= $city->buildings()->with('type')->get();
+        $traffic = $this->traffic->measure($city, $buildings, $city->population);
+        $totals = ['income' => 0.0, 'potential' => 0.0, 'upkeep' => 0.0, 'capacity' => 0, 'parks' => 0, 'count' => $buildings->count()];
         $happiness = $happinessBase;
+        $unserved = 0;
 
         foreach ($buildings as $building) {
             $stats = $building->stats();
-            $totals['income'] += $stats['income'];
+            $onRoad = ! isset($traffic['unserved'][$building->id]);
+            $totals['potential'] += $stats['income'];
+            $totals['income'] += $stats['income'] * Traffic::incomeShare($traffic['flow'], $onRoad);
             $totals['upkeep'] += $stats['upkeep'];
             $happiness += $stats['happiness'];
+            $unserved += $stats['income'] > 0 && ! $onRoad ? 1 : 0;
 
             if ($building->type->category === 'residential') {
                 $totals['capacity'] += $stats['capacity'];
@@ -178,9 +201,14 @@ class CityService
             }
         }
 
-        $totals['happiness'] = max(0, min(100, $happiness));
+        $moodCost = Traffic::moodCost($traffic['flow']);
 
-        return $totals;
+        return $totals + [
+            'traffic' => $traffic,
+            'mood_cost' => $moodCost,
+            'unserved' => $unserved,
+            'happiness' => max(0, min(100, $happiness - $moodCost)),
+        ];
     }
 
     /** Five measures out of 100, weighted into a score out of 1000. */

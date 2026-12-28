@@ -12,7 +12,7 @@
                 <div><dt>Residents</dt><dd>{{ number_format($city->population) }}</dd></div>
                 <div><dt>Happiness</dt><dd>{{ $city->happiness }}</dd></div>
                 <div><dt>Score</dt><dd>{{ $city->score }}</dd></div>
-                <div><dt>Land</dt><dd>{{ $city->tiles->count() }} of 400 tiles</dd></div>
+                <div><dt>Land</dt><dd>{{ number_format($city->tiles->count()) }} tiles</dd></div>
             </dl>
             <h2>The books</h2>
             @include('partials.ledger')

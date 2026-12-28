@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Game\Footprint;
+use App\Game\Land;
 use App\Game\Levels;
+use App\Game\Roads;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -52,12 +54,26 @@ class PlacedBuilding extends Model
         ];
     }
 
+    /** Everything spent on this structure, handed back when it is demolished. */
+    public function refund(): float
+    {
+        return $this->type->category === 'road'
+            ? Roads::price($this->type->cost, $this->tile_x, $this->tile_y)
+            : Levels::refund($this->type->cost, $this->level);
+    }
+
+    /** Price of turning this road into a wider one: the difference between the two. */
+    public function wideningCost(?BuildingType $wider): ?float
+    {
+        return $wider ? Roads::price(max(0, $wider->cost - $this->type->cost), $this->tile_x, $this->tile_y) : null;
+    }
+
     /** What the game client needs to draw and describe this structure. */
     public function toGame(): array
     {
         $level = Levels::clamp($this->level);
-        $upgradable = Levels::isUpgradable($this->type->category);
-        $nextCost = $upgradable ? Levels::upgradeCost($this->type->cost, $level) : null;
+        $isRoad = $this->type->category === 'road';
+        $nextCost = $isRoad ? $this->wideningCost($this->type->widerRoad()) : Levels::upgradeCost($this->type->cost, $level);
 
         return [
             'tile_x' => $this->tile_x,
@@ -71,11 +87,12 @@ class PlacedBuilding extends Model
             'category' => $this->type->category,
             'tile_width' => $this->type->tile_width,
             'tile_height' => $this->type->tile_height,
-            'upgradable' => $upgradable,
+            'upgradable' => ! $isRoad,
             'next_upgrade_cost' => $nextCost,
-            'refund_value' => Levels::refund($this->type->cost, $level),
+            'refund_value' => $this->refund(),
+            'bridge' => $isRoad && Land::isWater($this->tile_x, $this->tile_y),
             'stats' => $this->stats(),
-            'next_stats' => $nextCost === null ? null : $this->stats($level + 1),
+            'next_stats' => $isRoad || $nextCost === null ? null : $this->stats($level + 1),
         ];
     }
 }

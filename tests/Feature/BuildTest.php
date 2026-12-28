@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Game\Land;
 use App\Models\City;
 use App\Models\User;
 use Tests\TestCase;
@@ -43,10 +44,9 @@ class BuildTest extends TestCase
         $this->place('stadium', 9, 9)->assertOk();
 
         $this->place('house', 10, 10)->assertStatus(409)->assertJsonPath('message', 'This tile already has a building.');
-        $this->place('house', 7, 8)->assertStatus(422)->assertJsonPath('message', 'Unlock this land first.');
-        $this->place('stadium', 12, 12)->assertStatus(422);
+        $this->place('house', ...$this->water())->assertStatus(422)->assertJsonPath('message', 'Only roads can cross the river.');
         $this->place('house', 8, 8, 45)->assertStatus(422);
-        $this->place('house', 19, 25)->assertStatus(422);
+        $this->place('house', Land::LIMIT + 1, 25)->assertStatus(422);
         $this->postJson('api/buildings', ['building_type_id' => 999, 'tile_x' => 8, 'tile_y' => 8])->assertStatus(404);
 
         $this->assertEquals(30000, $this->cityOf($user)->budget);
@@ -73,8 +73,18 @@ class BuildTest extends TestCase
         $this->postJson('api/buildings/upgrade', $tile)->assertJsonPath('data.building.level', 3)->assertJsonPath('data.building.next_upgrade_cost', null);
         $this->postJson('api/buildings/upgrade', $tile)->assertStatus(409);
 
-        $this->place('road', 9, 9);
-        $this->postJson('api/buildings/upgrade', ['tile_x' => 9, 'tile_y' => 9])->assertStatus(422);
+    }
+
+    public function test_upgrading_a_road_makes_it_wider(): void
+    {
+        $this->player();
+        $this->place('road', 9, 9)->assertJsonPath('data.building.next_upgrade_cost', 150)->assertJsonPath('data.building.upgradable', false);
+        $tile = ['tile_x' => 9, 'tile_y' => 9];
+
+        $this->postJson('api/buildings/upgrade', $tile)->assertOk()->assertJsonPath('data.building.code', 'road_4lane')->assertJsonPath('data.cost', 150);
+        $this->postJson('api/buildings/upgrade', $tile)->assertJsonPath('data.building.code', 'road_6lane')->assertJsonPath('data.building.next_upgrade_cost', null);
+        $this->postJson('api/buildings/upgrade', $tile)->assertStatus(409);
+        $this->postJson('api/buildings/demolish', $tile)->assertJsonPath('data.budget', 50000);
     }
 
     public function test_demolishing_by_any_tile_returns_everything_spent(): void
@@ -89,21 +99,32 @@ class BuildTest extends TestCase
         $this->postJson('api/buildings/demolish', ['tile_x' => 8, 'tile_y' => 8])->assertStatus(404);
     }
 
-    public function test_land_must_touch_the_city(): void
+    public function test_land_can_be_bought_anywhere(): void
     {
         $this->player();
 
-        $this->postJson('api/land', ['tile_x' => 7, 'tile_y' => 10])->assertOk()->assertJsonPath('data.budget', 49500);
-        $this->postJson('api/land', ['tile_x' => 7, 'tile_y' => 10])->assertStatus(409);
-        $this->postJson('api/land', ['tile_x' => 2, 'tile_y' => 2])->assertStatus(422);
-        $this->postJson('api/land', ['tile_x' => 25, 'tile_y' => 2])->assertStatus(422);
+        foreach ([[7, 10], [2, 2], [-340, 512], [90000, -90000]] as $i => [$x, $y]) {
+            $this->postJson('api/land', ['tile_x' => $x, 'tile_y' => $y])->assertOk()->assertJsonPath('data.budget', 49500 - $i * 500);
+        }
+        $this->postJson('api/land', ['tile_x' => 2, 'tile_y' => 2])->assertStatus(409);
+    }
+
+    public function test_building_on_new_land_buys_it_too(): void
+    {
+        $user = $this->player();
+
+        // The stadium covers four tiles, one of them already owned.
+        $this->place('stadium', 12, 12)->assertOk()
+            ->assertJsonCount(3, 'data.unlocked')->assertJsonPath('data.total_cost', 21500)->assertJsonPath('data.budget', 28500);
+        $this->place('house', -200, 60)->assertOk()->assertJsonPath('data.budget', 27000);
+        $this->assertSame(29, $this->cityOf($user)->tiles()->count());
     }
 
     public function test_buying_an_area_stops_when_the_money_runs_out(): void
     {
         $user = $this->player(['budget' => 1700]);
 
-        $this->postJson('api/area/land', ['tiles' => $this->area(5, 10, 7, 11)])->assertOk()
+        $this->postJson('api/area/land', ['tiles' => $this->area(5, 10, 8, 11)])->assertOk()
             ->assertJsonPath('data.unlocked_count', 3)
             ->assertJsonPath('data.skipped_count', 3)
             ->assertJsonPath('data.budget', 200);
@@ -111,14 +132,66 @@ class BuildTest extends TestCase
         $this->assertSame(28, $this->cityOf($user)->tiles()->count());
     }
 
-    public function test_paving_skips_built_and_locked_tiles(): void
+    public function test_paving_buys_land_and_goes_round_buildings(): void
     {
         $this->player();
         $this->place('house', 9, 8);
 
+        // Five tiles: one new, one built on, three owned and empty.
         $this->postJson('api/area/roads', ['tiles' => $this->area(7, 8, 11, 8), 'building_type_id' => $this->typeId('road'), 'rotation' => 90])
-            ->assertOk()->assertJsonPath('data.placed_count', 3)->assertJsonPath('data.skipped_count', 2);
+            ->assertOk()->assertJsonPath('data.placed_count', 4)->assertJsonPath('data.skipped_count', 1)
+            ->assertJsonPath('data.total_cost', 900)->assertJsonCount(1, 'data.unlocked');
         $this->postJson('api/area/roads', ['tiles' => $this->area(8, 9, 9, 9), 'building_type_id' => $this->typeId('house')])->assertStatus(422);
+    }
+
+    public function test_paving_a_wider_road_widens_what_is_there(): void
+    {
+        $user = $this->player();
+        $pave = fn (string $code, array $tiles) => $this->postJson('api/area/roads', ['tiles' => $tiles, 'building_type_id' => $this->typeId($code)]);
+
+        $pave('road', $this->area(8, 8, 10, 8))->assertOk();
+        $pave('road_6lane', $this->area(8, 8, 11, 8))->assertOk()
+            ->assertJsonPath('data.widened_count', 3)->assertJsonPath('data.built_count', 1)
+            ->assertJsonPath('data.total_cost', 3 * 350 + 450)
+            ->assertJsonPath('message', 'Built 1 road tile. Widened 3 road tiles.');
+        // A narrower road never replaces a wider one.
+        $pave('road_4lane', $this->area(8, 8, 11, 8))->assertStatus(422);
+
+        $this->assertSame(4, $this->cityOf($user)->buildings()->count());
+        $this->postJson('api/area/demolish', ['tiles' => $this->area(8, 8, 11, 8)])->assertJsonPath('data.budget', 50000);
+    }
+
+    public function test_a_road_stops_where_the_money_does(): void
+    {
+        $this->player(['budget' => 350]);
+
+        $this->postJson('api/area/roads', ['tiles' => $this->area(8, 8, 12, 8), 'building_type_id' => $this->typeId('road')])
+            ->assertOk()->assertJsonPath('data.built_count', 3)->assertJsonPath('data.placed.2.tile_x', 10)->assertJsonPath('data.budget', 50);
+    }
+
+    public function test_roads_become_bridges_over_water(): void
+    {
+        $this->player();
+        [$x, $y] = $this->water();
+
+        $this->place('road', $x, $y)->assertOk()
+            ->assertJsonPath('data.building.bridge', true)
+            ->assertJsonPath('data.building.next_upgrade_cost', 600)
+            ->assertJsonPath('data.total_cost', 900);
+        $this->postJson('api/buildings/upgrade', ['tile_x' => $x, 'tile_y' => $y])->assertJsonPath('data.cost', 600);
+        // Everything but the land comes back.
+        $this->postJson('api/buildings/demolish', ['tile_x' => $x, 'tile_y' => $y])->assertJsonPath('data.budget', 49500);
+    }
+
+    /** @return array{int, int} a river tile near the starting land */
+    private function water(): array
+    {
+        for ($x = 0; $x > -40; $x--) {
+            if (Land::isWater($x, 10)) {
+                return [$x, 10];
+            }
+        }
+        $this->fail('There should be a river west of the starting land.');
     }
 
     public function test_clearing_an_area_removes_each_structure_once(): void
@@ -136,9 +209,9 @@ class BuildTest extends TestCase
     {
         $this->player();
 
-        foreach ([[], 'nope', [['x' => 1]], [['x' => 50, 'y' => 1]], array_fill(0, 401, ['x' => 1, 'y' => 1])] as $tiles) {
+        foreach ([[], 'nope', [['x' => 1]], ['x', 7], [['x' => Land::LIMIT + 1, 'y' => 1]], array_fill(0, 1601, ['x' => 1, 'y' => 1])] as $tiles) {
             $this->postJson('api/area/land', ['tiles' => $tiles])->assertStatus(422)
-                ->assertJsonPath('message', 'Provide between 1 and 400 valid tiles inside the grid.');
+                ->assertJsonPath('message', 'Select between 1 and 1600 tiles at a time.');
         }
     }
 

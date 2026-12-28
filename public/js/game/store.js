@@ -14,7 +14,7 @@ export const remember = (key, value) => {
 
 export const rupees = (amount) => `${amount < 0 ? '−' : ''}₹${Math.abs(Math.round(amount)).toLocaleString('en-IN')}`;
 export const signed = (amount, format = String) => `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${format(Math.abs(amount))}`;
-export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export const plural = (n, word) => `${Number(n).toLocaleString('en-IN')} ${n === 1 ? word : word.endsWith('s') ? `${word}es` : `${word}s`}`;
 export const $ = (selector, root = document) => root.querySelector(selector);
 export const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 

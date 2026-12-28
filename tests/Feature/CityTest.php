@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\City;
 use App\Models\User;
 use Tests\TestCase;
 
@@ -15,7 +16,8 @@ class CityTest extends TestCase
             ->assertJsonPath('data.city.budget', 50000)
             ->assertJsonPath('data.city.happiness', 50)
             ->assertJsonCount(25, 'data.unlocked_tiles')
-            ->assertJsonPath('data.grid_size', 20);
+            ->assertJsonPath('data.economy.traffic.flow', 100)
+            ->assertJsonMissingPath('data.grid_size');
 
         $this->getJson('api/city');
         $this->assertDatabaseCount('cities', 1);
@@ -24,7 +26,7 @@ class CityTest extends TestCase
     public function test_income_accrues_with_time(): void
     {
         $city = $this->cityOf($this->player());
-        $city->buildings()->create(['tile_x' => 10, 'tile_y' => 10, 'building_type_id' => $this->typeId('shop')]);
+        $this->openShop($city);
 
         $this->travel(10)->minutes();
 
@@ -35,11 +37,63 @@ class CityTest extends TestCase
     public function test_time_away_is_capped_at_sixty_ticks(): void
     {
         $city = $this->cityOf($this->player());
-        $city->buildings()->create(['tile_x' => 10, 'tile_y' => 10, 'building_type_id' => $this->typeId('shop')]);
+        $this->openShop($city);
 
         $this->travel(3)->days();
 
         $this->getJson('api/city')->assertJsonPath('data.city.budget', 50000 + 60 * 30);
+    }
+
+    public function test_a_business_without_a_road_earns_less(): void
+    {
+        $city = $this->cityOf($this->player());
+        $city->buildings()->create(['tile_x' => 10, 'tile_y' => 10, 'building_type_id' => $this->typeId('shop')]);
+
+        $this->getJson('api/city')
+            ->assertJsonPath('data.economy.building_income', 30)
+            ->assertJsonPath('data.economy.traffic.unserved', 1)
+            ->assertJsonPath('data.economy.traffic.income_cost', 10);
+    }
+
+    public function test_traffic_jams_cost_money_and_wider_roads_fix_them(): void
+    {
+        $city = $this->cityOf($this->player(['population' => 420]));
+        foreach (range(0, 11) as $x) {
+            $this->build($city, 'road', $x, 10);
+        }
+        foreach (range(0, 5) as $x) {
+            $this->build($city, 'apartment', $x, 9, 3);
+        }
+        foreach (range(8, 11) as $x) {
+            $this->build($city, 'office', $x, 11, 1);
+        }
+        $this->freezeTime();
+
+        $before = $this->getJson('api/city')->assertOk()->json('data');
+        $this->assertLessThan(60, $before['economy']['traffic']['flow']);
+        $this->assertGreaterThan(3, $before['economy']['traffic']['congested']);
+        $this->assertGreaterThan(100, $before['traffic_loads']['6,10']);
+        $this->assertGreaterThan(0, $before['economy']['traffic']['income_cost']);
+
+        $tiles = array_map(fn (int $x) => ['x' => $x, 'y' => 10], range(0, 11));
+        $this->postJson('api/area/roads', ['tiles' => $tiles, 'building_type_id' => $this->typeId('road_6lane')])->assertOk();
+
+        $after = $this->getJson('api/city')->json('data');
+        $this->assertGreaterThan($before['economy']['traffic']['flow'] + 20, $after['economy']['traffic']['flow']);
+        $this->assertLessThan($before['economy']['traffic']['congested'], $after['economy']['traffic']['congested']);
+        $this->assertGreaterThan($before['economy']['building_income'], $after['economy']['building_income']);
+        $this->assertGreaterThan($before['city']['happiness'], $after['city']['happiness']);
+    }
+
+    private function build(City $city, string $code, int $x, int $y, int $level = 1): void
+    {
+        $city->buildings()->create(['tile_x' => $x, 'tile_y' => $y, 'building_type_id' => $this->typeId($code), 'level' => $level]);
+    }
+
+    private function openShop(City $city): void
+    {
+        $this->build($city, 'shop', 10, 10);
+        $this->build($city, 'road', 10, 11);
     }
 
     public function test_refreshing_does_not_speed_up_growth(): void

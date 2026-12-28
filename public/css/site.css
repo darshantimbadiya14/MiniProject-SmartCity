@@ -174,6 +174,7 @@
 /* City plans, used here and in the admin pages */
 .city-map { display: block; }
 .map-wild { fill: #a9bf84; }
+.map-water { fill: #6fa3b5; }
 .map-land { fill: #d3e0b8; }
 .map-road { fill: #575d60; }
 .map-residential { fill: #c8553d; }

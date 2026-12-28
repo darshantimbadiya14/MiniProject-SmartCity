@@ -44,6 +44,10 @@ export class Hud {
         this.count('hud-population', city.population, whole);
         this.count('hud-happiness', city.happiness, whole);
         this.count('hud-score', city.score, whole);
+        this.count('hud-flow', economy.traffic.flow, (n) => `${Math.round(n)}%`);
+        const { congested, flow } = economy.traffic;
+        $('#hud-jams').textContent = congested ? `${plural(congested, 'jam')}` : 'traffic flow';
+        $('.stat-traffic').classList.toggle('jammed', flow < 60);
         $('#hud-tax').textContent = `${Math.round(city.tax_rate * 100)}%`;
         $('#hud-capacity').textContent = whole(economy.housing_capacity);
         $('#hud-net').textContent = signed(economy.net_per_tick, rupees);
@@ -95,12 +99,14 @@ export class Hud {
             [!has((b) => b.category === 'residential'), 'Build homes for your first residents', 'residential'],
             [!has((b) => b.category === 'commercial' || b.category === 'industrial'), 'Open a business to earn income', 'commercial'],
             [economy.net_per_tick < 0, 'Stop losing money each tick', 'commercial'],
+            [economy.traffic.unserved > 0, `${plural(economy.traffic.unserved, 'business')} without a road. Connect ${economy.traffic.unserved === 1 ? 'it' : 'them'} to earn in full`, 'road'],
+            [economy.traffic.flow < 65, 'Clear the jams: widen the reddest roads', 'traffic'],
             [!has((b) => b.code === 'park'), 'Plant a park to lift the mood', 'other'],
             [city.happiness < 50, 'Raise happiness to 50', 'other'],
             [!has((b) => b.level > 1), 'Upgrade any building to level 2', null],
             [economy.housing_capacity > 0 && city.population >= economy.housing_capacity * 0.95, 'Homes are full. Build more housing', 'residential'],
             [next, next && `Reach a score of ${next[0]} to become a ${next[1]}`, 'hall'],
-            [true, 'Fill the valley with your Metropolis', null],
+            [true, 'Expand across the river and beyond', 'road'],
         ];
         const [, text, target] = goals.find(([wanted]) => wanted);
         const box = $('#goal');
@@ -184,20 +190,36 @@ export class Inspector {
                 this.action('demolish', 'demolish', 'Demolish', `+${rupees(record.refund_value)}`, { style: 'btn btn-danger' })));
     }
 
-    land(price, budget) {
-        this.open('Wild land', 'Next to your city, ready to clear.',
+    /** A stretch of road: how busy it is, and what widening it would cost. */
+    road(record, { lanes, load, bridge, wider, street, price, streetPrice, jammed }, budget) {
+        const state = load >= 100 ? ['Jammed', 'worse'] : load >= 70 ? ['Busy', 'busy-road'] : ['Flowing freely', 'better'];
+        const fill = el('i');
+        fill.style.width = `${Math.min(100, load)}%`;
+        const meter = el('div.road-meter', el('p', el(`b.${state[1]}`, state[0]), ` at ${load}% of what it can carry`), el(`span.bar.${state[1]}`, fill));
+        this.open(bridge ? `${record.name} bridge` : record.name, `${lanes} lanes, ${lanes / 2} each way`, meter,
+            jammed > 0 && el('p.muted', `${plural(jammed, 'tile')} of this street ${jammed === 1 ? 'is' : 'are'} jammed.`),
+            !wider && el('p.muted', load >= 70 ? 'This is the widest road there is. A second route would share the load.' : 'This is the widest road there is.'),
+            el('div.actions',
+                wider && street.length > 1 ? this.action('street-widen', 'road', `Widen this street to ${laneName(wider)}, ${street.length} tiles`, rupees(streetPrice), { disabled: price > budget }) : null,
+                wider ? this.action('road-widen', 'up', `Widen only this tile`, rupees(price), { style: street.length > 1 ? 'btn btn-quiet' : 'btn', disabled: price > budget }) : null,
+                this.action('demolish', 'demolish', 'Demolish', `+${rupees(record.refund_value)}`, { style: 'btn btn-danger' })));
+    }
+
+    land(price, budget, water) {
+        this.open(water ? 'River' : 'Wild land', water ? 'Only roads can be built here. They become bridges.' : 'Yours for the asking, wherever it is.',
             price > budget && el('p.muted', `You need ${rupees(price - budget)} more.`),
             el('div.actions', this.action('unlock', 'land', 'Buy this land', rupees(price), { disabled: price > budget })));
     }
 
-    area(count, { land, price, road, roadType, structures, refund }) {
+    area(count, { land, price, free, road, roadPrice, roadType, wider, widen, widenPrice, structures, refund }) {
         const actions = [
             land && this.action('area-land', 'land', `Buy ${plural(land, 'tile')}`, rupees(land * price)),
-            road && roadType && this.action('area-roads', 'road', `Pave ${plural(road, 'tile')} with ${roadType.name.toLowerCase()}`, rupees(road * roadType.cost)),
+            road && roadType && this.action('area-roads', 'road', `Pave ${plural(road, 'tile')} with ${laneName(roadType)}`, rupees(roadPrice)),
+            widen > 0 && !roadType && this.action('area-widen', 'road', `Widen ${plural(widen, 'road tile')} to ${laneName(wider)}`, rupees(widenPrice)),
             structures && this.action('area-demolish', 'demolish', `Demolish ${plural(structures, 'structure')}`, `+${rupees(refund)}`, { style: 'btn btn-danger' }),
         ].filter(Boolean);
         this.open(`${plural(count, 'tile')} selected`, null, actions.length ? el('div.actions', ...actions)
-            : el('p.muted', road ? 'Pick a road below to pave this area.' : 'Nothing to do here. Try tiles next to your city, or ones with buildings.'));
+            : el('p.muted', free ? 'This land is yours. Pick a road below to pave it.' : 'Nothing to do here.'));
     }
 
     busy(on) {
@@ -205,6 +227,8 @@ export class Inspector {
         this.node.classList.toggle('busy', on);
     }
 }
+
+const laneName = (type) => ({ road: '2 lanes', road_4lane: '4 lanes', road_6lane: '6 lanes' }[type.model_key] || type.name);
 
 const TAX_NOTES = [
     [4, 'Very low. The city fills up fast but collects almost nothing.'],
@@ -262,7 +286,8 @@ export class CityHall {
     figures({ city, economy }) {
         const rows = (node, list) => $(node).replaceChildren(...list.flatMap(([label, value, tone]) => [el('dt', label), el(tone ? `dd.${tone}` : 'dd', value)]));
         rows('#hall-money', [
-            ['Business income', signed(economy.building_income, rupees)],
+            ['Business income', signed(economy.building_income + economy.traffic.income_cost, rupees)],
+            ...(economy.traffic.income_cost >= 1 ? [['Lost to traffic', signed(-economy.traffic.income_cost, rupees), 'tone-bad']] : []),
             ['Taxes', signed(economy.tax_revenue, rupees)],
             ['Upkeep', signed(-economy.upkeep, rupees)],
             [`Net, every ${Math.round(economy.tick_interval_seconds)}s`, signed(economy.net_per_tick, rupees), economy.net_per_tick < 0 ? 'total.tone-bad' : 'total'],
@@ -271,6 +296,14 @@ export class CityHall {
             ['Living here', city.population],
             ['Settling toward', economy.population_target],
             ['Room for', economy.housing_capacity, 'total'],
+        ]);
+        const { flow, trips, stranded, congested, happiness_cost: mood } = economy.traffic;
+        rows('#hall-traffic', [
+            ['Trips made', trips],
+            ...(stranded ? [['Trips with no road to take', stranded, 'tone-bad']] : []),
+            ['Jammed road tiles', congested, congested ? 'tone-bad' : ''],
+            ...(mood ? [['Happiness lost', signed(-mood), 'tone-bad']] : []),
+            ['Flow', `${flow}%`, 'total'],
         ]);
         $('#hall-score').textContent = `${city.score} / 1000`;
         const names = { infrastructure: ['Structures', '30%'], economy: ['Business', '25%'], population: ['Population', '20%'], happiness: ['Happiness', '15%'], environment: ['Parks', '10%'] };

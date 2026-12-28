@@ -33,6 +33,10 @@
                 <x-icon name="smile" class="tone-mood"/>
                 <div><b id="hud-happiness">0</b><small>happiness</small></div>
             </div>
+            <button class="stat stat-traffic" type="button" id="toggle-traffic" aria-pressed="false" title="How freely traffic moves. Click to see which roads are busy (T)">
+                <x-icon name="traffic" class="tone-traffic"/>
+                <div><b id="hud-flow">100%</b><small id="hud-jams">traffic flow</small></div>
+            </button>
             <div class="stat" title="Your score out of 1000">
                 <x-icon name="star" class="tone-score"/>
                 <div><b id="hud-score">0</b><small id="hud-next">score</small></div>
@@ -52,6 +56,8 @@
     <button class="goal" id="goal" type="button" hidden>
         <x-icon name="flag"/><span><small>Next goal</small><b id="goal-text"></b></span>
     </button>
+
+    <p class="traffic-key" id="traffic-key" hidden><span>Clear</span><i></i><span>Jammed</span></p>
 
     <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
     <div id="floats" aria-hidden="true"></div>
@@ -134,6 +140,8 @@
                     <dl id="hall-money"></dl>
                     <h3>Housing</h3>
                     <dl id="hall-people"></dl>
+                    <h3>Traffic</h3>
+                    <dl id="hall-traffic"></dl>
                 </div>
             </div>
             <p class="form-error" id="hall-error" role="alert"></p>
@@ -173,7 +181,10 @@
                 <dt>Turn the view</dt><dd>Drag, or two fingers</dd>
                 <dt>Move around</dt><dd>Right-drag, WASD or arrow keys, one finger</dd>
                 <dt>Zoom</dt><dd>Scroll or pinch</dd>
-                <dt>Lay a road</dt><dd>Pick a road, then drag</dd>
+                <dt>Lay a road</dt><dd>Pick a road, then drag. Over water it becomes a bridge</dd>
+                <dt>Widen a road</dt><dd>Drag a wider road over it, or click it</dd>
+                <dt>See the traffic</dt><dd>T, or the traffic figure at the top</dd>
+                <dt>Expand the city</dt><dd>Build on any land. The price of the land is added</dd>
                 <dt>Rotate a building</dt><dd>Q and E</dd>
                 <dt>Select an area</dt><dd>Shift and drag</dd>
                 <dt>Cancel</dt><dd>Esc</dd>

@@ -6,8 +6,7 @@ namespace App\Game;
  * Building upgrade levels: the single source of truth for how a level scales
  * price, income, upkeep, housing and happiness.
  *
- * Roads are deliberately not upgradeable. Their progression is the 2/4/6-lane
- * variants in the build menu.
+ * Roads have no levels. Upgrading one turns it into the next wider kind.
  */
 final class Levels
 {
@@ -28,11 +27,6 @@ final class Levels
     public static function clamp(int $level): int
     {
         return max(1, min(self::MAX, $level));
-    }
-
-    public static function isUpgradable(string $category): bool
-    {
-        return $category !== 'road';
     }
 
     public static function income(float $base, int $level): float

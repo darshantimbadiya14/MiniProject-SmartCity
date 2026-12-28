@@ -1,13 +1,15 @@
 import { Engine } from './world/engine.js';
-import { footprintTiles, tileKey } from './world/shape.js';
-import { isRoad } from './world/roads.js';
+import { footprintTiles, isWater, tileKey } from './world/shape.js';
+import { isRoad, laneCount } from './world/roads.js';
+import { opposite } from './world/network.js';
 import { api } from './api.js';
 import { sound } from './sound.js';
-import { $, $$, el, recall, remember } from './store.js';
+import { $, $$, el, plural, recall, remember, rupees } from './store.js';
 import { CityHall, Hud, Inspector, showStandings } from './hud.js';
 
 const REFRESH_MS = 25000;
 const CLICK_SLOP = 6;
+const MOST_TILES = 1600; // in one move, the same limit the server has
 const HOURS = { day: 11, sunset: 17.9, night: 21.5 };
 
 const types = new Map(JSON.parse($('#building-types').textContent).map((type) => [type.id, type]));
@@ -19,6 +21,7 @@ const daylight = recall('daylight', 'auto');
 let state = null;
 let tool = null; // building type being placed
 let rotation = 0;
+let turned = false; // the player chose the rotation, so leave it alone
 let hovered = null;
 let selected = null; // tile whose panel is open
 let area = null; // finished area selection
@@ -47,13 +50,30 @@ const hall = new CityHall(async (changes) => {
 // ---- State ----------------------------------------------------------------
 
 const owns = (tile) => engine.terrain.owned.has(tileKey(tile.x, tile.y));
-const neighbours = (tile) => [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: tile.x + dx, y: tile.y + dy }));
-const bordersCity = (tile) => neighbours(tile).some(owns);
+const landPrice = (tiles) => tiles.filter((tile) => !owns(tile)).length * state.tile_unlock_cost;
+const roads = [...types.values()].filter((type) => isRoad(type.model_key)).sort((a, b) => laneCount(a.model_key) - laneCount(b.model_key));
+const lanesAt = (tile) => {
+    const record = engine.city.at(tile.x, tile.y);
+    return record && isRoad(record.model_key) ? laneCount(record.model_key) : 0;
+};
+const nextWider = (lanes) => roads.find((type) => laneCount(type.model_key) > lanes);
+
+/** What a road type costs on one tile, or null where it cannot go or changes nothing. */
+function roadPrice(tile, type) {
+    const record = engine.city.at(tile.x, tile.y);
+    const factor = isWater(tile.x, tile.y) ? state.bridge_factor : 1;
+    if (!record) {
+        return type.cost * factor + landPrice([tile]);
+    }
+    const lanes = lanesAt(tile);
+    return lanes && lanes < laneCount(type.model_key) ? Math.max(0, type.cost - types.get(record.building_type_id).cost) * factor : null;
+}
+const roadsPrice = (tiles, type) => tiles.reduce((sum, tile) => sum + (roadPrice(tile, type) || 0), 0);
 
 function showFigures() {
     hud.show(state);
     hud.goal(state);
-    engine.setPopulation(state.city.population);
+    engine.setFigures(state.city.population, state.traffic_loads);
     $$('.lot').forEach((lot) => lot.classList.toggle('too-dear', types.get(Number(lot.dataset.type)).cost > state.city.budget));
     if (hall.dialog.open) {
         hall.figures(state);
@@ -76,9 +96,14 @@ async function refresh() {
 }
 const refreshQuietly = () => refresh().catch(() => {});
 
-/** Runs one move against the server, one at a time. */
+const line = []; // moves waiting for the one before them to be saved
+
+/** Runs moves against the server one at a time, in the order they were made. */
 async function move(request, apply) {
     if (busy) {
+        if (line.length < 20) {
+            line.push([request, apply]);
+        }
         return;
     }
     busy = true;
@@ -97,7 +122,11 @@ async function move(request, apply) {
         inspector.node.classList.remove('busy');
         document.body.classList.remove('working');
     }
-    refreshQuietly();
+    if (line.length) {
+        move(...line.shift());
+    } else {
+        refreshQuietly();
+    }
 }
 
 // ---- Building -------------------------------------------------------------
@@ -105,6 +134,7 @@ async function move(request, apply) {
 function choose(type, { keepSelection = false } = {}) {
     tool = type;
     rotation = 0;
+    turned = false;
     if (type) {
         setAreaTool(false);
         openCategory(type.category);
@@ -122,8 +152,7 @@ function choose(type, { keepSelection = false } = {}) {
     $('#placing-confirm').hidden = true;
     if (type) {
         $('#placing-name').textContent = type.name;
-        $('#placing-hint').textContent = isRoad(type.model_key) ? 'Drag across tiles to lay it'
-            : touchFirst ? 'Tap a tile to position it' : 'Click a tile to build';
+        showHint();
     }
     if (area) {
         renderPanel();
@@ -136,20 +165,60 @@ function lockCamera(locked) {
     engine.controls.touches.ONE = locked ? null : 1;
 }
 
+const footprint = (tile, turn = rotation) => footprintTiles(tile.x, tile.y, tool.tile_width, tool.tile_height, turn);
+
 function canPlace(tile) {
-    return footprintTiles(tile.x, tile.y, tool.tile_width, tool.tile_height, rotation)
-        .every((t) => owns(t) && !engine.city.at(t.x, t.y));
+    const road = isRoad(tool.model_key);
+    return footprint(tile).every((t) => !engine.city.at(t.x, t.y) && (road || !isWater(t.x, t.y))) && placePrice(tile) <= state.city.budget;
+}
+
+const placePrice = (tile) => (isRoad(tool.model_key) ? roadPrice(tile, tool) || 0 : tool.cost + landPrice(footprint(tile)));
+
+/** Turns a building so its front door opens onto a road, if there is one beside it. */
+function faceRoad(tile) {
+    if (turned || isRoad(tool.model_key)) {
+        return;
+    }
+    const front = { 0: [0, 1], 90: [1, 0], 180: [0, -1], 270: [-1, 0] };
+    const facing = [rotation, 0, 90, 180, 270].find((turn) => {
+        const [dx, dy] = front[turn];
+        return footprint(tile, turn).some((t) => lanesAt({ x: t.x + dx, y: t.y + dy }));
+    });
+    rotation = facing ?? rotation;
 }
 
 function showGhost() {
     // Over an existing structure a click selects it, so there is nothing to preview.
     const spot = tool && hovered && !engine.city.at(hovered.x, hovered.y) ? hovered : null;
+    if (spot) {
+        faceRoad(spot);
+    }
     engine.moveGhost(spot, rotation, Boolean(spot && canPlace(spot)));
+    if (tool && !drag) {
+        showHint(spot);
+    }
+}
+
+/** What a click would do and cost, next to the name of the thing in hand. */
+function showHint(spot = null) {
+    let text = isRoad(tool.model_key) ? 'Drag to lay it. Drag over a narrower road to widen it.' : touchFirst ? 'Tap a tile to position it' : 'Click a tile to build';
+    if (spot && state) {
+        const tiles = footprint(spot);
+        const land = landPrice(tiles);
+        const wet = tiles.some((t) => isWater(t.x, t.y));
+        if (wet && !isRoad(tool.model_key)) {
+            text = 'Only roads can cross water';
+        } else {
+            text = [rupees(placePrice(spot)), wet && 'as a bridge', land && 'with the land'].filter(Boolean).join(' ');
+        }
+    }
+    $('#placing-hint').textContent = text;
 }
 
 function rotate(by) {
     if (tool) {
         rotation = (rotation + by + 360) % 360;
+        turned = true;
         sound.play('click');
         showGhost();
     }
@@ -160,14 +229,17 @@ function place(tile) {
     if (!type) {
         return;
     }
-    if (type.cost > state.city.budget) {
-        hud.refuse('Not enough budget to place this building.');
+    faceRoad(tile);
+    const price = placePrice(tile);
+    if (price > state.city.budget) {
+        hud.refuse(`You need ${rupees(price - state.city.budget)} more to build here.`);
         return;
     }
-    move(() => api.place(tile, type, rotation), ({ building }) => {
+    move(() => api.place(tile, type, rotation), ({ building, unlocked, total_cost: cost }) => {
+        engine.unlock(unlocked);
         engine.build([building]);
         sound.play(isRoad(type.model_key) ? 'road' : 'build');
-        hud.float(engine.project(tile), -type.cost);
+        hud.float(engine.project(tile), -cost);
         $('#placing-confirm').hidden = true;
         showGhost();
     });
@@ -193,17 +265,25 @@ function roadPath(from, to) {
     return path;
 }
 
-function pave(tiles) {
-    const type = tool;
+function pave(tiles, type = tool) {
+    if (tiles.length > MOST_TILES) {
+        hud.refuse(`Up to ${MOST_TILES} tiles at a time, please.`);
+        return;
+    }
     const horizontal = tiles.length > 1 && tiles[0].y === tiles[1].y;
     move(() => api.pave(tiles, type, tiles.length > 1 ? (horizontal ? 90 : 0) : rotation), (result) => {
+        engine.unlock(result.unlocked);
         engine.build(result.placed);
         sound.play('road');
         hud.float(engine.project(tiles[tiles.length - 1]), -result.total_cost);
-        if (result.skipped_count > 0) {
+        if (result.skipped_count > 0 || result.widened_count > 0) {
             hud.toast(result.message, 'road');
         }
-        clearArea();
+        if (selected) {
+            renderPanel();
+        } else {
+            clearArea();
+        }
     });
 }
 
@@ -244,36 +324,76 @@ function renderPanel() {
         return;
     }
     const record = engine.city.at(selected.x, selected.y);
-    if (record) {
+    if (record && isRoad(record.model_key)) {
+        inspector.road(record, describeRoad(selected, record), state.city.budget);
+    } else if (record) {
         inspector.building(record, types.get(record.building_type_id), state.max_building_level, state.city.budget);
     } else if (!owns(selected)) {
-        inspector.land(state.tile_unlock_cost, state.city.budget);
+        inspector.land(state.tile_unlock_cost, state.city.budget, isWater(selected.x, selected.y));
     } else {
         deselect();
     }
 }
 
+/** The rest of the street a road tile belongs to: straight on, and round bends. */
+function streetOf(tile) {
+    const { network } = engine.city.roads;
+    const start = network.at(tile.x, tile.y);
+    const alike = (node, side) => (node.next[side]?.lanes === start.lanes ? node.next[side] : null);
+    // From a junction, the street is whichever way carries on straight.
+    const first = start.arms.length === 2 ? start.arms : [0, 1].map((side) => [side, side + 2])
+        .sort((a, b) => b.filter((s) => alike(start, s)).length - a.filter((s) => alike(start, s)).length)[0];
+    const found = new Set([start]);
+    first.forEach((side) => {
+        let node = start;
+        let heading = side;
+        while (found.size < 400) {
+            node = alike(node, heading);
+            if (!node || found.has(node)) {
+                break;
+            }
+            found.add(node);
+            if (!alike(node, heading) && node.arms.length === 2) {
+                heading = node.arms.find((arm) => arm !== opposite(heading));
+            }
+        }
+    });
+    return [...found].map(({ x, y }) => ({ x, y }));
+}
+
+function describeRoad(tile, record) {
+    const lanes = laneCount(record.model_key);
+    const wider = nextWider(lanes);
+    const street = streetOf(tile);
+    return {
+        lanes,
+        load: state.traffic_loads[tileKey(tile.x, tile.y)] || 0,
+        bridge: record.bridge,
+        wider,
+        street,
+        price: wider ? roadPrice(tile, wider) : 0,
+        streetPrice: wider ? roadsPrice(street, wider) : 0,
+        jammed: street.filter((t) => (state.traffic_loads[tileKey(t.x, t.y)] || 0) >= 100).length,
+    };
+}
+
 function describeArea() {
     const { tiles } = area;
-    // Land can be bought outward from the city, one neighbour at a time.
-    const wanted = new Map(tiles.filter((tile) => !owns(tile)).map((tile) => [tileKey(tile.x, tile.y), tile]));
-    const queue = [...wanted.values()].filter(bordersCity);
-    const reached = new Set(queue.map((tile) => tileKey(tile.x, tile.y)));
-    while (queue.length) {
-        neighbours(queue.pop()).forEach((next) => {
-            const key = tileKey(next.x, next.y);
-            if (wanted.has(key) && !reached.has(key)) {
-                reached.add(key);
-                queue.push(next);
-            }
-        });
-    }
     const structures = new Set(tiles.map((tile) => engine.city.at(tile.x, tile.y)).filter(Boolean));
+    const narrowest = Math.min(...tiles.map(lanesAt).filter(Boolean));
+    const wider = Number.isFinite(narrowest) ? nextWider(narrowest) : null;
+    const type = isRoad(tool?.model_key) ? tool : null;
+    const paved = type ? tiles.filter((tile) => roadPrice(tile, type) !== null) : [];
     return {
-        land: reached.size,
+        land: tiles.filter((tile) => !owns(tile)).length,
         price: state.tile_unlock_cost,
-        road: tiles.filter((tile) => owns(tile) && !engine.city.at(tile.x, tile.y)).length,
-        roadType: isRoad(tool?.model_key) ? tool : null,
+        free: tiles.some((tile) => !engine.city.at(tile.x, tile.y)),
+        road: paved.length,
+        roadPrice: type ? roadsPrice(paved, type) : 0,
+        roadType: type,
+        wider,
+        widen: wider ? tiles.filter((tile) => lanesAt(tile) && lanesAt(tile) < laneCount(wider.model_key)).length : 0,
+        widenPrice: wider ? roadsPrice(tiles.filter(lanesAt), wider) : 0,
         structures: structures.size,
         refund: [...structures].reduce((sum, record) => sum + record.refund_value, 0),
     };
@@ -313,7 +433,13 @@ function act(name) {
             hud.toast(message, 'land');
             clearArea();
         }),
+        'road-widen': () => pave([tile], nextWider(lanesAt(tile))),
+        'street-widen': () => pave(streetOf(tile), nextWider(lanesAt(tile))),
         'area-roads': () => pave(area.tiles),
+        'area-widen': () => {
+            const { wider } = describeArea();
+            pave(area.tiles.filter(lanesAt), wider);
+        },
         'area-demolish': () => move(() => api.demolishArea(area.tiles), ({ removed, refund, message }) => {
             engine.demolish(removed);
             sound.play('demolish');
@@ -336,25 +462,29 @@ function click(tile, isTouch) {
         deselect();
         return;
     }
-    if (engine.city.at(tile.x, tile.y)) {
-        select(tile);
-    } else if (owns(tile)) {
-        if (!tool) {
+    const record = engine.city.at(tile.x, tile.y);
+    if (record) {
+        if (isRoad(tool?.model_key) && roadPrice(tile, tool) !== null) {
+            pave([tile]); // a wider road in hand widens the one clicked
+        } else {
+            select(tile);
+        }
+    } else if (!tool) {
+        if (owns(tile)) {
             deselect();
             hud.toast('Pick something from the bar below to build here.', 'home');
-        } else if (isTouch && !(hovered && hovered.x === tile.x && hovered.y === tile.y)) {
-            // Touch has no hover, so the first tap shows where it will stand.
-            hovered = tile;
-            showGhost();
-            $('#placing-confirm').hidden = false;
         } else {
-            place(tile);
+            select(tile);
         }
-    } else if (bordersCity(tile)) {
-        select(tile);
+    } else if (isWater(tile.x, tile.y) && !isRoad(tool.model_key)) {
+        hud.refuse('Only roads can cross the river.');
+    } else if (isTouch && !(hovered && hovered.x === tile.x && hovered.y === tile.y)) {
+        // Touch has no hover, so the first tap shows where it will stand.
+        hovered = tile;
+        showGhost();
+        $('#placing-confirm').hidden = false;
     } else {
-        deselect();
-        hud.refuse('Buy the land between here and your city first.');
+        place(tile);
     }
 }
 
@@ -370,7 +500,7 @@ canvas.addEventListener('pointerdown', (event) => {
     }
     const wantsArea = event.button === 0 && (event.shiftKey || areaTool);
     const wantsRoad = event.button === 0 && !wantsArea && isRoad(tool?.model_key);
-    const tile = engine.pick(event, wantsArea);
+    const tile = engine.pick(event);
     if (state && tile && (wantsArea || wantsRoad)) {
         drag = { kind: wantsArea ? 'area' : 'road', from: tile, to: tile };
         engine.controls.enabled = event.pointerType === 'touch' && wantsRoad;
@@ -383,7 +513,7 @@ canvas.addEventListener('pointermove', (event) => {
     if (!event.isPrimary) {
         return;
     }
-    const tile = engine.pick(event, Boolean(drag));
+    const tile = engine.pick(event);
     if (drag) {
         if (tile && (tile.x !== drag.to.x || tile.y !== drag.to.y)) {
             drag.to = tile;
@@ -397,7 +527,7 @@ canvas.addEventListener('pointermove', (event) => {
     hovered = tile;
     engine.showHover(tool ? null : tile);
     showGhost();
-    canvas.style.cursor = tile && !tool && (engine.city.at(tile.x, tile.y) || (!owns(tile) && bordersCity(tile))) ? 'pointer' : '';
+    canvas.style.cursor = tile && !tool && (engine.city.at(tile.x, tile.y) || !owns(tile)) ? 'pointer' : '';
 });
 
 window.addEventListener('pointerup', (event) => {
@@ -448,9 +578,13 @@ function showDrag() {
     } else {
         engine.moveGhost(null);
         const path = roadPath(drag.from, drag.to);
-        engine.showPath(path, (tile) => owns(tile) && !engine.city.at(tile.x, tile.y));
-        const free = path.filter((tile) => owns(tile) && !engine.city.at(tile.x, tile.y)).length;
-        $('#placing-hint').textContent = `${free} × ₹${tool.cost.toLocaleString('en-IN')} = ₹${(free * tool.cost).toLocaleString('en-IN')}`;
+        let left = state.city.budget;
+        engine.showPath(path, (tile) => {
+            left -= roadPrice(tile, tool) || 0;
+            return left >= 0 && (lanesAt(tile) > 0 || roadPrice(tile, tool) !== null);
+        });
+        const bridges = path.filter((tile) => isWater(tile.x, tile.y) && roadPrice(tile, tool) !== null).length;
+        $('#placing-hint').textContent = `${plural(path.length, 'tile')}${bridges ? `, ${bridges} over water` : ''}: ${rupees(roadsPrice(path, tool))}`;
     }
 }
 
@@ -461,13 +595,18 @@ function cancelDrag() {
         engine.showArea(null);
     }
     if (drag?.kind === 'road') {
-        $('#placing-hint').textContent = 'Drag across tiles to lay it';
+        showHint();
     }
     drag = null;
 }
 
 function finishArea(from, to) {
     const rect = rectangle(from, to);
+    if ((rect.maxX - rect.minX + 1) * (rect.maxY - rect.minY + 1) > MOST_TILES) {
+        engine.showArea(null);
+        hud.refuse(`That area is too large. Select up to ${MOST_TILES} tiles.`);
+        return;
+    }
     const tiles = [];
     for (let y = rect.minY; y <= rect.maxY; y++) {
         for (let x = rect.minX; x <= rect.maxX; x++) {
@@ -534,12 +673,25 @@ const views = {
 };
 $$('[data-view]').forEach((button) => button.addEventListener('click', () => views[button.dataset.view]()));
 
+/** Colours the roads by how busy they are. */
+function showTraffic(on) {
+    engine.showTraffic(on);
+    $('#toggle-traffic').setAttribute('aria-pressed', String(on));
+    $('#traffic-key').hidden = !on;
+}
+$('#toggle-traffic').addEventListener('click', () => {
+    sound.play('click');
+    showTraffic($('#toggle-traffic').getAttribute('aria-pressed') !== 'true');
+});
+
 $('#open-hall').addEventListener('click', () => state && hall.open(state));
 $('#open-tax').addEventListener('click', () => state && hall.open(state, true));
 $('#goal').addEventListener('click', () => {
     const { target } = $('#goal').dataset;
     if (target === 'hall') {
         hall.open(state);
+    } else if (target === 'traffic') {
+        showTraffic(true);
     } else if (target) {
         openCategory(target);
     }
@@ -593,6 +745,8 @@ window.addEventListener('keydown', (event) => {
         rotate(-90);
     } else if (key === 'e') {
         rotate(90);
+    } else if (key === 't') {
+        $('#toggle-traffic').click();
     } else if (key === 'escape') {
         if (drag) {
             cancelDrag();

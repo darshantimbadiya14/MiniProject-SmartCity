@@ -1,9 +1,13 @@
 @props(['city', 'labels' => false])
-{{-- A plan of the city drawn from its tiles: land, roads, and buildings by kind. --}}
-<svg {{ $attributes->class('city-map') }} viewBox="0 0 20 20" role="img" aria-label="Map of {{ $city->name }}">
-    <rect class="map-wild" width="20" height="20"/>
+{{-- A plan of the city drawn from its tiles: rivers, land, roads, and buildings by kind. --}}
+@php($plan = $city->plan())
+<svg {{ $attributes->class('city-map') }} viewBox="{{ $plan['x'] }} {{ $plan['y'] }} {{ $plan['size'] }} {{ $plan['size'] }}" role="img" aria-label="Map of {{ $city->name }}">
+    <rect class="map-wild" x="{{ $plan['x'] }}" y="{{ $plan['y'] }}" width="{{ $plan['size'] }}" height="{{ $plan['size'] }}"/>
     @foreach ($city->tiles as $tile)
         <rect class="map-land" x="{{ $tile->tile_x }}" y="{{ $tile->tile_y }}" width="1.02" height="1.02"/>
+    @endforeach
+    @foreach ($plan['water'] as $run)
+        <rect class="map-water" x="{{ $run['x'] }}" y="{{ $run['y'] }}" width="{{ $run['length'] }}" height="1.02"/>
     @endforeach
     @foreach ($city->buildings as $building)
         @php($tiles = collect($building->footprint()))

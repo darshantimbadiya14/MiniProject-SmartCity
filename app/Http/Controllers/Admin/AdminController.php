@@ -36,7 +36,6 @@ class AdminController extends Controller
 
     /** Settings that are shown but not editable, and why. */
     private const LOCKED_SETTINGS = [
-        'grid_size' => 'Fixed at 20, because the 3D world is built around this size.',
         'pop_per_house' => 'Not used by the game. Housing comes from each building type.',
     ];
 

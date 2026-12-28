@@ -5,7 +5,7 @@ import { Sky } from './sky.js';
 import { Terrain } from './terrain.js';
 import { CityModel } from './city.js';
 import { Life } from './life.js';
-import { GRID_SIZE, footprintCenter, footprintSize, tileCenter } from './shape.js';
+import { LIMIT, footprintCenter, footprintSize, tileAt, tileCenter } from './shape.js';
 import { isRoad } from './roads.js';
 
 export const QUALITY = {
@@ -20,7 +20,7 @@ const PAN_KEYS = { w: [0, -1], arrowup: [0, -1], s: [0, 1], arrowdown: [0, 1], a
 
 /** The 3D world: camera, light, land and city. Knows nothing about the rules. */
 export class Engine {
-    constructor(container, { quality = 'medium', hour = 10, running = false, still = false } = {}) {
+    constructor(container, { quality = 'medium', hour = 10, running = false, still = false, antialias = true } = {}) {
         this.container = container;
         this.settings = QUALITY[quality] || QUALITY.medium;
         this.hour = hour;
@@ -30,7 +30,7 @@ export class Engine {
         this.pixelScale = 1;
         this.listeners = {};
 
-        this.renderer = new THREE.WebGLRenderer({ antialias: !this.settings.effects, powerPreference: 'high-performance', preserveDrawingBuffer: still });
+        this.renderer = new THREE.WebGLRenderer({ antialias: antialias && quality !== 'low' && !this.settings.effects, powerPreference: 'high-performance', preserveDrawingBuffer: still });
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -39,21 +39,21 @@ export class Engine {
         container.prepend(this.renderer.domElement);
 
         this.scene = new THREE.Scene();
-        this.camera = new THREE.PerspectiveCamera(38, 1, 0.3, 420);
+        this.camera = new THREE.PerspectiveCamera(38, 1, 0.2, 460);
         this.camera.position.set(11, 11.5, 14.5);
         this.controls = new OrbitControls(this.camera, this.renderer.domElement);
         Object.assign(this.controls, {
             enableDamping: true, dampingFactor: 0.09, rotateSpeed: 0.55, zoomSpeed: 0.9, zoomToCursor: true, screenSpacePanning: false,
-            minPolarAngle: 0.12, maxPolarAngle: 1.42, minDistance: 3.2, maxDistance: 46,
+            minPolarAngle: 0.12, maxPolarAngle: 1.45, minDistance: 1.3, maxDistance: 70,
         });
         this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 
         this.materials = createMaterials(this.uniforms);
         this.sky = new Sky(this.scene, this.renderer, this.uniforms);
         this.sky.sun.shadow.mapSize.set(this.settings.shadows, this.settings.shadows);
-        this.terrain = new Terrain(this.scene, this.materials, this.uniforms, this.settings.detail);
+        this.terrain = new Terrain(this.scene, this.materials, this.uniforms, this.settings.detail, this.renderer);
         this.city = new CityModel(this.scene, this.materials);
-        this.life = new Life(this.scene, this.materials, this.settings.detail);
+        this.life = new Life(this.scene, this.uniforms, this.settings.detail);
         this.buildCursors();
 
         this.keys = new Set();
@@ -70,7 +70,6 @@ export class Engine {
         window.addEventListener('blur', () => this.keys.clear());
 
         this.raycaster = new THREE.Raycaster();
-        this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
         new ResizeObserver(() => this.resize()).observe(container);
         this.resize();
         this.ready = Promise.all([texturesReady(), this.city.roads.images, this.settings.effects ? this.enableEffects() : null]).then(() => {
@@ -101,6 +100,17 @@ export class Engine {
         this.occlusion = new GTAOPass(this.scene, this.camera, 1, 1);
         this.occlusion.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.4, thickness: 0.6, scale: 1.1, samples: 12 });
         this.occlusion.blendIntensity = 0.85;
+        // Corner shading is for solid things: glass, markers and leaves are left out of it.
+        const hide = this.occlusion._overrideVisibility;
+        this.occlusion._overrideVisibility = function () {
+            hide.call(this);
+            this.scene.traverse((object) => {
+                if (object.visible && object.isMesh && !Array.isArray(object.material) && (object.material.transparent || object.material.alphaTest > 0)) {
+                    object.visible = false;
+                    this._visibilityCache.push(object);
+                }
+            });
+        };
         this.composer.addPass(this.occlusion);
         this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.2, 0.5, 1);
         this.composer.addPass(this.bloom);
@@ -135,6 +145,7 @@ export class Engine {
             this.lastNight = night;
             this.materials.setNight(night);
             this.city.roads.setNight(night);
+            this.life.setNight(night);
             if (this.bloom) {
                 this.bloom.strength = 0.12 + night * 0.4;
             }
@@ -174,17 +185,18 @@ export class Engine {
 
         this.pan(delta);
         this.controls.update();
-        this.controls.target.y = 0;
+        this.keepAbove(delta);
 
         const building = this.city.update(delta);
-        const falling = this.terrain.update(delta, time);
-        if (building || falling) {
+        const falling = this.terrain.update(delta, time, this.camera, this.controls.target);
+        const relit = this.sky.follow(this.controls.target, this.camera.position.distanceTo(this.controls.target));
+        if (building || falling || relit) {
             this.shadowsDirty = true;
         }
         if (building && !this.city.moving.length) {
             this.refreshLife();
         }
-        this.life.update(this.reducedMotion ? 0 : delta, time, 0.25 + (1 - this.sky.night) * 0.75);
+        this.life.update(this.reducedMotion ? 0 : delta, time, 0.25 + (1 - this.sky.night) * 0.75, this.camera, this.controls.target);
         if (this.selection.visible) {
             this.selection.material.opacity = 0.7 + Math.sin(performance.now() / 250) * 0.2;
         }
@@ -192,11 +204,15 @@ export class Engine {
         this.planLevel += (wanted - this.planLevel) * Math.min(1, delta * 7);
         this.grid.material.opacity = this.planLevel * 0.28;
         this.grid.visible = this.planLevel > 0.01;
+        this.grid.position.x = Math.round(this.controls.target.x);
+        this.grid.position.z = Math.round(this.controls.target.z);
+        this.fadeFlashes(delta);
         this.terrain.borderMaterial.opacity = 0.3 + this.planLevel * 0.55;
     }
 
     render() {
         this.sky.refreshReflections();
+        this.city.cull(this.camera);
         if (this.shadowsDirty) {
             this.renderer.shadowMap.needsUpdate = true;
             this.shadowsDirty = false;
@@ -236,11 +252,18 @@ export class Engine {
         if (move.lengthSq() > 0) {
             this.shift(move.normalize().multiplyScalar(delta * this.camera.position.distanceTo(target) * 0.75));
         }
-        // Keep the city in reach.
-        const limit = 15;
-        const over = new THREE.Vector3(THREE.MathUtils.clamp(target.x, -limit, limit) - target.x, 0, THREE.MathUtils.clamp(target.z, -limit, limit) - target.z);
-        if (over.lengthSq() > 0) {
-            this.shift(over);
+    }
+
+    /** Follows the ground, and keeps the camera out of the hills. */
+    keepAbove(delta) {
+        const { target } = this.controls;
+        const ground = Math.max(0, this.terrain.heightAt(target.x, target.z));
+        const rise = (ground - target.y) * Math.min(1, delta * 5);
+        target.y += rise;
+        this.camera.position.y += rise;
+        const floor = this.terrain.heightAt(this.camera.position.x, this.camera.position.z) + 0.35;
+        if (this.camera.position.y < floor) {
+            this.camera.position.y = floor;
         }
     }
 
@@ -260,19 +283,32 @@ export class Engine {
         this.camera.position.copy(this.controls.target).add(offset);
     }
 
-    /** Frames the land the player owns. */
+    /** Moves the view to a tile, wherever it is, keeping the same angle. */
+    lookAt(tile) {
+        const c = tileCenter(tile.x, tile.y);
+        this.shift(new THREE.Vector3(c.x - this.controls.target.x, 0, c.z - this.controls.target.z));
+    }
+
+    /** Frames the main part of the city. */
     frameCity() {
-        const tiles = [...this.terrain.owned].map((key) => tileCenter(...key.split(',').map(Number)));
+        const built = this.city.list().map((record) => record.centre);
+        const tiles = built.length > 3 ? built : [...this.terrain.owned].map((key) => tileCenter(...key.split(',').map(Number)));
         if (!tiles.length) {
             return;
         }
-        const xs = tiles.map((t) => t.x);
-        const zs = tiles.map((t) => t.z);
-        const centre = new THREE.Vector3((Math.min(...xs) + Math.max(...xs)) / 2, 0, (Math.min(...zs) + Math.max(...zs)) / 2);
-        const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) + 2;
+        // The main part of town: a few far-off plots do not count.
+        const range = (axis) => {
+            const sorted = tiles.map((t) => t[axis]).sort((a, b) => a - b);
+            const skip = sorted.length > 12 ? Math.floor(sorted.length * 0.06) : 0;
+            return [sorted[skip], sorted[sorted.length - 1 - skip]];
+        };
+        const [x1, x2] = range('x');
+        const [z1, z2] = range('z');
+        const centre = new THREE.Vector3((x1 + x2) / 2, 0, (z1 + z2) / 2);
+        const span = Math.max(x2 - x1, z2 - z1, 3) + 2;
         const reach = span * (this.camera.aspect < 1 ? 1.85 : 1.4) + 1.5;
         this.controls.target.copy(centre);
-        this.camera.position.copy(centre).add(new THREE.Vector3(0.52, 0.6, 0.72).normalize().multiplyScalar(Math.min(reach, 40)));
+        this.camera.position.copy(centre).add(new THREE.Vector3(0.52, 0.6, 0.72).normalize().multiplyScalar(Math.min(reach, 48)));
         this.controls.update();
     }
 
@@ -280,6 +316,8 @@ export class Engine {
 
     load(state) {
         this.population = state.city.population;
+        this.loads = state.economy?.traffic_loads || state.traffic_loads || {};
+        this.city.roads.showLoads(this.loads);
         this.terrain.setOwned(state.unlocked_tiles);
         const wanted = new Set(state.placed_buildings.map((b) => `${b.tile_x},${b.tile_y}`));
         this.city.list().filter((r) => !wanted.has(`${r.tile_x},${r.tile_y}`)).forEach((r) => this.city.remove(r.tile_x, r.tile_y, false));
@@ -294,26 +332,38 @@ export class Engine {
 
     changed() {
         this.city.sync();
+        this.city.roads.showLoads(this.loads || {});
         this.refreshLife();
         this.shadowsDirty = true;
     }
 
     refreshLife() {
-        this.life.setCity(this.city.roads, this.population || 0, this.city.chimneys || []);
+        this.life.setCity(this.city.roads, this.city.list(), this.population || 0, this.city.chimneys || [], this.loads || {});
     }
 
-    setPopulation(population) {
-        if (population !== this.population) {
+    /** New figures from the server: how many people, and how full each road is. */
+    setFigures(population, loads) {
+        const changed = population !== this.population || JSON.stringify(loads) !== JSON.stringify(this.loads);
+        if (changed) {
             this.population = population;
+            this.loads = loads;
+            this.city.roads.showLoads(loads);
             this.refreshLife();
         }
     }
 
+    /** Colours the roads by how busy they are. */
+    showTraffic(on) {
+        this.city.roads.overlay.visible = on;
+    }
+
     build(buildings) {
         buildings.forEach((building) => {
+            const before = this.city.at(building.tile_x, building.tile_y);
             const record = this.city.add(building, !this.reducedMotion);
+            this.flash(record, before ? 0xf6c945 : 0x8fe3a4);
             const size = footprintSize(record.tile_width, record.tile_height, record.rotation);
-            this.life.dust(record.centre.x, record.centre.z, size.w, size.h, buildings.length > 4 ? 6 : 26);
+            this.life.dust(record.centre.x, record.centre.z, size.w, size.h, buildings.length > 4 ? 5 : 26, 0.05 + this.city.roads.deckAt(record.centre.x, record.centre.z));
         });
         this.changed();
     }
@@ -329,7 +379,10 @@ export class Engine {
         this.changed();
     }
 
-    unlock(tiles) {
+    unlock(tiles = []) {
+        if (!tiles.length) {
+            return;
+        }
         this.terrain.setOwned(tiles, !this.reducedMotion);
         tiles.slice(0, 12).forEach((tile) => {
             const c = tileCenter(tile.x, tile.y);
@@ -365,7 +418,8 @@ export class Engine {
         this.area = flat(0xf6b93b, 0.24);
         this.areaFrame = frame(0xf6b93b);
         this.path = [];
-        this.grid = new THREE.GridHelper(GRID_SIZE, GRID_SIZE, 0xffffff, 0xffffff);
+        this.flashes = [];
+        this.grid = new THREE.GridHelper(80, 80, 0xffffff, 0xffffff);
         Object.assign(this.grid.material, { transparent: true, opacity: 0, depthWrite: false });
         this.grid.position.y = 0.024;
         this.scene.add(this.grid);
@@ -373,10 +427,43 @@ export class Engine {
         this.planLevel = 0;
     }
 
+    /** A square of light where something was just built, fading away. */
+    flash(record, colour) {
+        if (this.reducedMotion || this.flashes.length > 60) {
+            return;
+        }
+        const mesh = this.footprint.clone();
+        mesh.material = new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.7, depthWrite: false, toneMapped: false });
+        this.place(mesh, record.tile_x, record.tile_y, record.tile_width, record.tile_height, record.rotation, 0.04);
+        this.scene.add(mesh);
+        this.flashes.push(mesh);
+    }
+
+    fadeFlashes(delta) {
+        this.flashes = this.flashes.filter((mesh) => {
+            mesh.material.opacity -= delta * 0.6;
+            if (mesh.material.opacity > 0) {
+                return true;
+            }
+            this.scene.remove(mesh);
+            mesh.material.dispose();
+            return false;
+        });
+    }
+
+    /** The surface something at a tile rests on: a bridge deck, or the ground. */
+    surface(x, z) {
+        const deck = this.city.roads.deckAt(x, z);
+        return deck || this.terrain.heightAt(x, z);
+    }
+
     place(mesh, x, y, w, h, rotation, height) {
         const centre = footprintCenter(x, y, w, h, rotation);
         const size = footprintSize(w, h, rotation);
-        mesh.position.set(centre.x, height, centre.z);
+        // On sloping land the marker clears the highest part of the plot.
+        const corners = w * h > 60 ? [[0, 0]] : [[0, 0], [-1, -1], [1, -1], [1, 1], [-1, 1]];
+        const ground = Math.max(-0.15, ...corners.map(([a, b]) => this.surface(centre.x + a * size.w * 0.46, centre.z + b * size.h * 0.46)));
+        mesh.position.set(centre.x, ground + height, centre.z);
         mesh.scale.set(size.w, 1, size.h);
         mesh.visible = true;
     }
@@ -431,6 +518,7 @@ export class Engine {
         this.city.ghostMaterial.color.set(valid ? 0xe4f7e6 : 0xf09a90);
         if (this.ghost) {
             this.city.pose(this.ghost, { ...type, rotation, centre: footprintCenter(tile.x, tile.y, type.tile_width, type.tile_height, rotation) });
+            this.ghost.position.y = this.footprint.position.y - 0.024;
         }
     }
 
@@ -460,27 +548,45 @@ export class Engine {
         this.path.slice(tiles.length).forEach((mesh) => { mesh.visible = false; });
     }
 
-    /** The tile under a pointer event. Off the grid it is null, or the nearest. */
-    pick(event, clamp = false) {
+    /** The tile under a pointer event, or null when pointing at the sky. */
+    pick(event) {
         const box = this.renderer.domElement.getBoundingClientRect();
         const point = new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1);
         this.raycaster.setFromCamera(point, this.camera);
-        const hit = this.raycaster.ray.intersectPlane(this.plane, new THREE.Vector3());
-        if (!hit) {
+        const { origin, direction } = this.raycaster.ray;
+        if (direction.y > -0.02) {
             return null;
         }
-        const x = Math.floor(hit.x + GRID_SIZE / 2);
-        const y = Math.floor(hit.z + GRID_SIZE / 2);
-        if (clamp) {
-            return { x: THREE.MathUtils.clamp(x, 0, GRID_SIZE - 1), y: THREE.MathUtils.clamp(y, 0, GRID_SIZE - 1) };
+        const above = (t) => origin.y + direction.y * t - Math.max(0, this.surface(origin.x + direction.x * t, origin.z + direction.z * t));
+        // Walk along the line of sight until it goes underground, then close in.
+        let near = Math.max(0, (6 - origin.y) / direction.y);
+        const end = -origin.y / direction.y;
+        let far = end;
+        const steps = 60;
+        for (let i = 1; i <= steps; i++) {
+            const t = near + ((end - near) * i) / steps;
+            if (above(t) <= 0) {
+                far = t;
+                near = t - (end - near) / steps;
+                break;
+            }
         }
-        return x < 0 || y < 0 || x >= GRID_SIZE || y >= GRID_SIZE ? null : { x, y };
+        for (let i = 0; i < 8; i++) {
+            const middle = (near + far) / 2;
+            if (above(middle) > 0) {
+                near = middle;
+            } else {
+                far = middle;
+            }
+        }
+        const tile = tileAt(origin.x + direction.x * far, origin.z + direction.z * far);
+        return Math.abs(tile.x) > LIMIT || Math.abs(tile.y) > LIMIT ? null : tile;
     }
 
     /** Where a tile appears on screen, for labels that float over the city. */
     project(tile, height = 0.6) {
         const c = tileCenter(tile.x, tile.y);
-        const v = new THREE.Vector3(c.x, height, c.z).project(this.camera);
+        const v = new THREE.Vector3(c.x, this.surface(c.x, c.z) + height, c.z).project(this.camera);
         return { x: (v.x * 0.5 + 0.5) * this.container.clientWidth, y: (-v.y * 0.5 + 0.5) * this.container.clientHeight };
     }
 }

@@ -27,6 +27,15 @@ body.game { background: #9fc0cf; user-select: none; -webkit-user-select: none; -
 .stat b { display: block; font-size: 1.2rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .stat small { display: block; font-size: .78rem; line-height: 1.25; color: var(--ink-soft); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .stat small span { font-weight: 700; }
+button.stat { cursor: pointer; }
+.stat-traffic:hover { background: var(--paper-deep); }
+.stat-traffic[aria-pressed="true"] { background: var(--amber); color: #2b1c00; }
+.stat-traffic[aria-pressed="true"] small { color: inherit; }
+.stat-traffic.jammed b { color: var(--coral); }
+.tone-traffic { color: #3b6fb0; }
+.traffic-key { position: fixed; z-index: 9; left: 50%; top: calc(var(--gap) + 76px); transform: translateX(-50%); display: flex; align-items: center; gap: .6rem; margin: 0; padding: .35rem .8rem; border-radius: 999px; background: var(--night); color: #fff; font-size: .85rem; font-weight: 650; pointer-events: none; }
+.traffic-key[hidden] { display: none; }
+.traffic-key i { width: 130px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #2fae62, #f2b632 62%, #dc3b2a); }
 .stat-tax { border-radius: 0 13px 13px 0; }
 .stat-tax:hover { background: var(--paper-deep); }
 .went-up b { animation: went-up .6s; }
@@ -77,6 +86,11 @@ body.game { background: #9fc0cf; user-select: none; -webkit-user-select: none; -
 .figures span .icon { width: 1em; }
 .better { color: var(--mood); }
 .worse { color: var(--coral); }
+.busy-road { color: #a86b00; }
+.road-meter { display: grid; gap: .5rem; }
+.road-meter p { margin: 0; }
+.road-meter .bar { display: block; height: 9px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.road-meter .bar i { display: block; height: 100%; border-radius: 5px; background: currentcolor; }
 .actions { display: grid; gap: 12px; padding-bottom: 4px; }
 .actions .btn { width: 100%; justify-content: flex-start; padding-inline: .8em; white-space: normal; text-align: left; line-height: 1.2; }
 .actions .btn b { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -192,6 +206,7 @@ input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border: 0; bo
     .stat { flex: 1 1 auto; justify-content: center; text-align: center; padding: .4rem .35rem .3rem; }
     .goal { top: calc(var(--gap) + 128px); }
     .toasts { top: 176px; }
+    .traffic-key { top: calc(var(--gap) + 172px); }
     .inspector { top: calc(var(--gap) + 128px); }
 }
 @media (max-width: 620px) {
@@ -226,7 +241,7 @@ input[type="range"]::-moz-range-thumb { width: 26px; height: 26px; border: 0; bo
     .hud { flex-wrap: nowrap; }
     .nameplate { flex: 0 1 11rem; order: 0; }
     .stats { order: 0; width: auto; flex: 1; }
-    .goal { display: none; }
+    .goal, .traffic-key { display: none; }
     .toasts { top: 74px; }
     .lot img { display: none; }
     .lot-facts { display: none; }

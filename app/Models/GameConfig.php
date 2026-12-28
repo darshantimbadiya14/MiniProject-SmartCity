@@ -9,7 +9,6 @@ class GameConfig extends Model
     /** Used when a row is missing from the table. */
     public const DEFAULTS = [
         'starting_budget' => '50000',
-        'grid_size' => '20',
         'starting_unlock_radius' => '2',
         'tile_unlock_cost' => '500',
         'tick_interval_seconds' => '60',

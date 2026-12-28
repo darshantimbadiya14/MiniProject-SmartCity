@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Game\Roads;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class BuildingType extends Model
 {
+    /** @var array{0: ?self}|null the next wider road, once worked out */
+    private ?array $wider = null;
+
     public const CATEGORIES = [
         'residential' => 'Homes',
         'commercial' => 'Business',
@@ -41,6 +45,25 @@ class BuildingType extends Model
     public function categoryLabel(): string
     {
         return self::CATEGORIES[$this->category] ?? ucfirst($this->category);
+    }
+
+    /** The next wider kind of road, or null if this is the widest. */
+    public function widerRoad(): ?self
+    {
+        if ($this->category !== 'road') {
+            return null;
+        }
+
+        // Asked for every road tile of a city, so the answer is kept.
+        return ($this->wider ??= [self::where('category', 'road')->get()
+            ->filter(fn (self $road) => $road->lanes() > $this->lanes())
+            ->sortBy(fn (self $road) => $road->lanes())
+            ->first()])[0];
+    }
+
+    public function lanes(): int
+    {
+        return Roads::lanes($this->model_key);
     }
 
     public function image(int $level = 1): string

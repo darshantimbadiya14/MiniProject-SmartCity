@@ -5,6 +5,12 @@ import { footprintCenter, footprintTiles, seededRandom, tileKey } from './shape.
 
 const dummy = new THREE.Object3D();
 const tint = new THREE.Color();
+const frustum = new THREE.Frustum();
+const sphere = new THREE.Sphere();
+const projection = new THREE.Matrix4();
+const FAR = 36; // beyond this, window frames and other trim are too small to see
+const TRIM = new Set(['paint', 'steel', 'lamp', 'lawn']);
+const KEEPS_TRIM = new Set(['stadium', 'park']);
 
 /**
  * The structures standing in the city. Identical buildings share one instanced
@@ -90,9 +96,10 @@ export class CityModel {
         });
         groups.forEach((records, id) => {
             if (!this.batches.has(id)) {
-                this.batches.set(id, { signature: signature(records), meshes: this.batch(records) });
+                this.batches.set(id, { signature: signature(records), ...this.batch(records) });
             }
         });
+        this.seen = null;
 
         const roadSignature = signature(roads);
         if (roadSignature !== this.roadSignature) {
@@ -104,23 +111,67 @@ export class CityModel {
     batch(records) {
         const { model_key: key, level } = records[0];
         const { geometries } = model(key, level);
-        return Object.entries(geometries).map(([surface, geometry]) => {
+        const items = records.map((record) => {
+            this.pose(dummy, record);
+            dummy.updateMatrix();
+            return { matrix: dummy.matrix.clone(), x: record.centre.x, z: record.centre.z, record };
+        });
+        // Every surface of a building stands in the same place, so they share one list.
+        const places = new THREE.InstancedBufferAttribute(new Float32Array(records.length * 16), 16);
+        const meshes = Object.entries(geometries).map(([surface, geometry]) => {
             const mesh = new THREE.InstancedMesh(geometry, this.materials[surface], records.length);
+            mesh.instanceMatrix = places;
             const [tinted, colours] = TINTS[key] || [];
-            records.forEach((record, i) => {
-                this.pose(dummy, record);
-                dummy.updateMatrix();
-                mesh.setMatrixAt(i, dummy.matrix);
-                if (tinted === surface) {
-                    const pick = Math.floor(seededRandom(record.tile_x, record.tile_y, 70) * colours.length);
-                    mesh.setColorAt(i, tint.set(colours[pick]));
-                }
-            });
+            if (tinted === surface) {
+                items.forEach((item, i) => {
+                    item.colour = new THREE.Color(colours[Math.floor(seededRandom(item.record.tile_x, item.record.tile_y, 70) * colours.length)]);
+                    mesh.setColorAt(i, item.colour);
+                });
+            }
             mesh.castShadow = surface !== 'lawn' && surface !== 'water';
             mesh.receiveShadow = true;
-            mesh.computeBoundingSphere();
+            mesh.frustumCulled = false;
+            mesh.userData = { shown: records.length, trim: TRIM.has(surface) && !KEEPS_TRIM.has(key) };
+            // Buildings out of view are still there to cast their shadows into it.
+            mesh.onBeforeShadow = () => { mesh.count = items.length; };
+            mesh.onBeforeRender = () => { mesh.count = mesh.userData.shown; };
+            mesh.onAfterRender = () => { mesh.count = items.length; };
             this.scene.add(mesh);
             return mesh;
+        });
+        return { meshes, items, places };
+    }
+
+    /** Sorts each batch so that what can be seen comes first and the rest is skipped. */
+    cull(camera) {
+        const { position } = camera;
+        const facing = camera.getWorldDirection(new THREE.Vector3());
+        if (this.seen && this.seen.at.distanceTo(position) < 0.6 && this.seen.facing.dot(facing) > 0.998) {
+            return;
+        }
+        this.seen = { at: position.clone(), facing };
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        this.batches.forEach(({ meshes, items, places }) => {
+            const near = [];
+            const far = [];
+            const hidden = [];
+            items.forEach((item) => {
+                sphere.center.set(item.x, 1, item.z);
+                sphere.radius = 2.9; // generous, as the camera may move a little before the next sort
+                const away = Math.hypot(item.x - position.x, position.y, item.z - position.z);
+                (!frustum.intersectsSphere(sphere) ? hidden : away < FAR ? near : far).push(item);
+            });
+            const order = [...near, ...far, ...hidden];
+            order.forEach((item, i) => item.matrix.toArray(places.array, i * 16));
+            places.needsUpdate = true;
+            meshes.forEach((mesh) => {
+                mesh.userData.shown = near.length + (mesh.userData.trim ? 0 : far.length);
+                if (mesh.instanceColor) {
+                    order.forEach((item, i) => mesh.setColorAt(i, item.colour));
+                    mesh.instanceColor.needsUpdate = true;
+                }
+            });
         });
     }
 

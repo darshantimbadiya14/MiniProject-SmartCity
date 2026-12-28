@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Game\Footprint;
+use App\Game\Land;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -59,6 +60,45 @@ class City extends Model
         }
 
         return $map;
+    }
+
+    /**
+     * The square of map worth drawing: all the land, or the busiest part of it when
+     * the city has outposts too far away to share one picture.
+     *
+     * @return array{x: int, y: int, size: int, water: list<array{x: int, y: int, length: int}>}
+     */
+    public function plan(): array
+    {
+        $span = function (string $axis): array {
+            $values = $this->tiles->pluck($axis)->sort()->values();
+            $middle = $values->get(intdiv($values->count(), 2), Land::START);
+            $near = $values->filter(fn (int $v) => abs($v - $middle) <= 60);
+
+            return [$near->min() ?? $middle, $near->max() ?? $middle];
+        };
+        [$left, $right] = $span('tile_x');
+        [$top, $bottom] = $span('tile_y');
+        $size = max(20, $right - $left + 5, $bottom - $top + 5);
+        $x = intdiv($left + $right + 1 - $size, 2);
+        $y = intdiv($top + $bottom + 1 - $size, 2);
+
+        // Runs of water along each row, so a river is dozens of shapes, not thousands.
+        $water = [];
+        for ($row = $y; $row < $y + $size; $row++) {
+            $start = null;
+            for ($column = $x; $column <= $x + $size; $column++) {
+                $wet = $column < $x + $size && Land::isWater($column, $row);
+                if ($wet) {
+                    $start ??= $column;
+                } elseif ($start !== null) {
+                    $water[] = ['x' => $start, 'y' => $row, 'length' => $column - $start];
+                    $start = null;
+                }
+            }
+        }
+
+        return ['x' => $x, 'y' => $y, 'size' => $size, 'water' => $water];
     }
 
     /** What the city has grown into, judged by its score. */

@@ -1,171 +1,10 @@
 import * as THREE from 'three';
-import { Builder } from './builder.js';
-import { SIDES, laneCount } from './roads.js';
+import { Traffic } from './traffic.js';
+import { Crowd } from './crowd.js';
+import { Fleet } from './vehicles.js';
+import { People } from './people.js';
+import { SIDES, isRoad, opposite } from './network.js';
 import { tileCenter } from './shape.js';
-
-const dummy = new THREE.Object3D();
-const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
-const pick = (list) => list[Math.floor(Math.random() * list.length)];
-const CLOTHES = [0xb8443a, 0x2f6f8f, 0xe0a13c, 0x4f7a4a, 0x7a4f86, 0xe7e1d3, 0x33424d, 0xd9772e];
-
-function wheels(b, x, z, r = 0.021) {
-    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => b.cyl('paint', r, r, 0.014, sx * x, r - 0.007, sz * z, 0x1b1e20, 10, { rz: Math.PI / 2 }));
-}
-
-/** Vehicles point along +z. "body" is the part that takes a paint colour. */
-const VEHICLES = {
-    car(b, body) {
-        body.box('paint', 0.092, 0.034, 0.2, 0, 0.018, 0).box('paint', 0.08, 0.012, 0.09, 0, 0.082, -0.012);
-        b.box('glass', 0.08, 0.032, 0.115, 0, 0.051, -0.01, 0x55666f);
-        b.box('lamp', 0.022, 0.011, 0.004, -0.03, 0.034, 0.1).box('lamp', 0.022, 0.011, 0.004, 0.03, 0.034, 0.1);
-        b.box('paint', 0.022, 0.01, 0.004, -0.032, 0.036, -0.1, 0xc22f22).box('paint', 0.022, 0.01, 0.004, 0.032, 0.036, -0.1, 0xc22f22);
-        wheels(b, 0.042, 0.062);
-    },
-    rickshaw(b, body) {
-        body.box('paint', 0.072, 0.035, 0.12, 0, 0.018, -0.01);
-        b.box('paint', 0.074, 0.02, 0.1, 0, 0.1, -0.022, 0xe9b824).box('paint', 0.05, 0.03, 0.04, 0, 0.02, 0.06, 0x2f7a4a);
-        b.box('glass', 0.06, 0.042, 0.004, 0, 0.054, 0.05, 0x7d929b).box('paint', 0.07, 0.05, 0.006, 0, 0.052, -0.068, 0x23282a);
-        [[-1, 0.046], [1, 0.046], [-1, -0.02], [1, -0.02]].forEach(([s, z]) => b.box('paint', 0.005, 0.05, 0.005, s * 0.033, 0.052, z, 0x23282a));
-        b.box('lamp', 0.016, 0.012, 0.004, 0, 0.034, 0.081);
-        b.cyl('paint', 0.017, 0.017, 0.01, 0, 0.012, 0.064, 0x1b1e20, 10, { rz: Math.PI / 2 });
-        [-0.036, 0.036].forEach((x) => b.cyl('paint', 0.017, 0.017, 0.01, x, 0.012, -0.045, 0x1b1e20, 10, { rz: Math.PI / 2 }));
-    },
-    bus(b, body) {
-        body.box('paint', 0.1, 0.045, 0.34, 0, 0.022, 0).box('paint', 0.1, 0.022, 0.34, 0, 0.108, 0);
-        b.box('window', 0.099, 0.042, 0.336, 0, 0.067, 0).box('paint', 0.102, 0.006, 0.342, 0, 0.05, 0, 0xf4efe4);
-        b.box('lamp', 0.02, 0.012, 0.004, -0.034, 0.036, 0.171).box('lamp', 0.02, 0.012, 0.004, 0.034, 0.036, 0.171);
-        wheels(b, 0.045, 0.1, 0.024);
-    },
-};
-const PAINTS = { car: [0xf2f1ec, 0xc9ced1, 0x2d3438, 0x9c2f2a, 0x2f5f8f, 0xd9a441, 0x6e7f58], rickshaw: [0x2f7a4a], bus: [0xb8382c, 0x2a6f9c] };
-
-function personParts() {
-    const b = new Builder();
-    b.box('paint', 0.022, 0.045, 0.014, 0, 0, 0, 0x2f3a44).ball('paint', 0.0125, 0, 0.1, 0, 0x8d5a3b).box('paint', 0.024, 0.008, 0.02, 0, 0.106, -0.003, 0x1c1714);
-    const shirt = new Builder();
-    shirt.box('paint', 0.03, 0.043, 0.018, 0, 0.045, 0);
-    return [b.finish().geometries, shirt.finish().geometries];
-}
-
-/** A crowd of one kind of thing that travels along the streets. */
-class Travellers {
-    constructor(scene, materials, plain, painted, max, options) {
-        this.items = [];
-        this.max = max;
-        this.options = options;
-        this.painted = [];
-        this.meshes = [];
-        [[plain, false], [painted, true]].forEach(([geometries, colour]) => Object.entries(geometries).forEach(([surface, geometry]) => {
-            const mesh = new THREE.InstancedMesh(geometry, materials[surface], max);
-            mesh.count = 0;
-            mesh.frustumCulled = false;
-            scene.add(mesh);
-            this.meshes.push(mesh);
-            if (colour) {
-                this.painted.push(mesh);
-            }
-        }));
-    }
-
-    resize(count, roads) {
-        const wanted = Math.min(this.max, count);
-        while (this.items.length > wanted) {
-            this.items.pop();
-        }
-        while (this.items.length < wanted) {
-            const item = { lane: Math.random(), pace: 0.8 + Math.random() * 0.45, size: this.options.size?.() ?? 1, slow: 1, colour: new THREE.Color(pick(this.options.colours)) };
-            this.spawn(item, roads);
-            this.items.push(item);
-        }
-        this.items.forEach((item, i) => {
-            this.painted.forEach((mesh) => mesh.setColorAt(i, item.colour));
-            if (!roads.has(item.x, item.y)) {
-                this.spawn(item, roads);
-            }
-        });
-        this.painted.forEach((mesh) => { if (mesh.instanceColor) { mesh.instanceColor.needsUpdate = true; } });
-        this.meshes.forEach((mesh) => { mesh.count = this.items.length; });
-    }
-
-    spawn(item, roads) {
-        const road = pick([...roads.tiles.values()]);
-        item.x = road.tile_x;
-        item.y = road.tile_y;
-        item.lanes = laneCount(road.model_key);
-        item.t = Math.random();
-        item.from = pick(this.exits(item, roads));
-        this.route(item, roads);
-    }
-
-    exits(item, roads) {
-        const open = [0, 1, 2, 3].filter((i) => roads.has(item.x + SIDES[i][0], item.y + SIDES[i][1]));
-        return open.length ? open : [0];
-    }
-
-    route(item, roads) {
-        const ways = this.exits(item, roads);
-        const onward = ways.filter((i) => i !== item.from);
-        const straight = (item.from + 2) % 4;
-        item.to = onward.includes(straight) && Math.random() < 0.6 ? straight : pick(onward.length ? onward : [item.from]);
-        const road = roads.tiles.get(item.x + ',' + item.y);
-        item.lanes = laneCount(road.model_key);
-    }
-
-    /** Position and heading along the current tile, keeping to the left. */
-    locate(item) {
-        const centre = tileCenter(item.x, item.y);
-        const offset = this.options.offset(item);
-        const [fx, fz] = SIDES[item.from];
-        const [tx, tz] = SIDES[item.to];
-        // Heading in is away from "from"; heading out is toward "to".
-        const start = [fx * 0.5 - fz * offset, fz * 0.5 + fx * offset];
-        const end = [tx * 0.5 + tz * offset, tz * 0.5 - tx * offset];
-        const uTurn = item.from === item.to;
-        const mid = uTurn ? [-fx * 0.12, -fz * 0.12]
-            : item.to === (item.from + 2) % 4 ? [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
-                : [fx === 0 ? start[0] : end[0], fz === 0 ? start[1] : end[1]];
-        const t = item.t;
-        const k = 1 - t;
-        return {
-            x: centre.x + k * k * start[0] + 2 * k * t * mid[0] + t * t * end[0],
-            z: centre.z + k * k * start[1] + 2 * k * t * mid[1] + t * t * end[1],
-            dx: 2 * k * (mid[0] - start[0]) + 2 * t * (end[0] - mid[0]),
-            dz: 2 * k * (mid[1] - start[1]) + 2 * t * (end[1] - mid[1]),
-        };
-    }
-
-    update(delta, roads, time) {
-        this.items.forEach((item, i) => {
-            // Ease off behind whatever is ahead on the same stretch.
-            const blocked = this.options.queue && this.items.some((other) => other !== item && other.x === item.x && other.y === item.y
-                && other.from === item.from && Math.abs(other.lane - item.lane) < 0.5 && other.t > item.t && other.t - item.t < 0.34);
-            item.slow += ((blocked ? 0.15 : 1) - item.slow) * Math.min(1, delta * 5);
-            const speed = this.options.speed * item.pace * item.slow * (item.to === (item.from + 2) % 4 ? 1 : 0.75);
-            item.t += delta * speed;
-            if (item.t >= 1) {
-                item.t -= 1;
-                const [dx, dy] = SIDES[item.to];
-                if (roads.has(item.x + dx, item.y + dy)) {
-                    item.x += dx;
-                    item.y += dy;
-                    item.from = (item.to + 2) % 4;
-                    this.route(item, roads);
-                } else {
-                    this.spawn(item, roads);
-                }
-            }
-            const at = this.locate(item);
-            const bob = this.options.bob ? Math.abs(Math.sin(time * 7 * item.pace + i)) * 0.004 : 0;
-            const angle = Math.atan2(at.dx, at.dz);
-            dummy.position.set(at.x, this.options.height + bob, at.z);
-            dummy.rotation.set(0, angle, 0);
-            dummy.scale.setScalar(item.size);
-            dummy.updateMatrix();
-            this.meshes.forEach((mesh) => mesh.setMatrixAt(i, dummy.matrix));
-        });
-        this.meshes.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; });
-    }
-}
 
 const puffShader = {
     vertexShader: `
@@ -227,59 +66,109 @@ class Puffs {
     }
 }
 
+/** How strongly a place draws people and cars, per level. */
+const PULL = { house: 6, apartment: 16, shop: 14, cafe: 10, office: 20, factory: 14, school: 12, hospital: 14, police: 5, park: 6, stadium: 24 };
+
 /** Everything that moves once a city has people in it. */
 export class Life {
-    constructor(scene, materials, detail) {
-        this.roads = null;
-        this.detail = detail;
-        const lane = (item) => {
-            const half = item.lanes === 2 ? 1 : item.lanes / 2;
-            const width = { 2: 0.29, 4: 0.365, 6: 0.425 }[item.lanes];
-            return width * ((Math.floor(item.lane * half) + 0.5) / half);
-        };
-        this.traffic = Object.entries(VEHICLES).map(([name, make]) => {
-            const plain = new Builder();
-            const body = new Builder();
-            make(plain, body);
-            const crowd = new Travellers(scene, materials, plain.finish().geometries, body.finish().geometries, { car: 34, rickshaw: 12, bus: 6 }[name],
-                { colours: PAINTS[name], speed: { car: 0.62, rickshaw: 0.5, bus: 0.45 }[name], offset: lane, height: 0.01, queue: true });
-            crowd.share = { car: 1, rickshaw: 0.35, bus: 0.12 }[name];
-            return crowd;
-        });
-        this.people = new Travellers(scene, materials, ...personParts(), 90, {
-            colours: CLOTHES, speed: 0.1, height: 0.025, bob: true, size: () => 0.85 + Math.random() * 0.25,
-            offset: (item) => (item.lane > 0.5 ? 1 : -1) * ({ 2: 0.36, 4: 0.415, 6: 0.455 }[item.lanes] + (item.lane % 0.5) * 0.1),
-        });
-        this.puffs = new Puffs(scene, 260);
+    constructor(scene, uniforms, detail) {
+        this.most = { cars: Math.round(60 + detail * 160), people: Math.round(50 + detail * 150) };
+        this.traffic = new Traffic();
+        this.crowd = new Crowd();
+        this.fleet = new Fleet(scene, uniforms, this.most.cars);
+        this.people = new People(scene, this.most.people);
+        this.puffs = new Puffs(scene, 320);
         this.chimneys = [];
         this.smokeClock = 0;
+        this.lightClock = 0;
+        this.gatherClock = 0;
     }
 
-    setCity(roads, population, chimneys) {
-        this.roads = roads;
+    setNight(amount) {
+        this.fleet.setNight(amount);
+    }
+
+    /** Takes in the streets, what stands beside them and how busy they are. */
+    setCity(roads, records, population, chimneys, loads = {}) {
         this.chimneys = chimneys;
-        const usable = roads.tiles.size > 1;
-        const cars = usable ? Math.min(roads.tiles.size * 1.1, 2 + population / 14) * this.detail : 0;
-        this.traffic.forEach((crowd) => crowd.resize(Math.round(cars * crowd.share), roads));
-        this.people.resize(usable ? Math.round(Math.min(roads.tiles.size * 3, population / 4) * this.detail) : 0, roads);
+        this.roads = roads;
+        const { network } = roads;
+        if (network !== this.network || records.length !== this.known) {
+            this.network = network;
+            this.known = records.length;
+            const { places, doors } = streetLife(network, records);
+            this.traffic.setNetwork(network, places, loads);
+            this.crowd.setNetwork(network, doors);
+        }
+        this.traffic.loads = loads;
+        this.loads = loads;
+        this.population = population;
+        this.gather();
+        roads.showSignals(this.traffic);
     }
 
-    dust(x, z, w, d, amount = 26) {
+    /**
+     * Fills the streets as full as the server says they are. In a large city only the
+     * part around the camera is peopled, so that no street in view stands empty.
+     */
+    gather() {
+        const { network, loads } = this;
+        if (!network) {
+            return;
+        }
+        let list = network.list;
+        let share = 1;
+        if (list.length > 130 && this.view) {
+            const { x, z, reach } = this.view;
+            const near = (at, extra = 0) => Math.hypot(at.x - x, at.z - z) < reach + extra;
+            const around = list.filter((node) => near(node.centre));
+            if (around.length > 8) {
+                this.traffic.cars.filter((car) => !near(car, 5)).forEach((car) => this.traffic.remove(car));
+                this.crowd.people = this.crowd.people.filter((person) => near(person, 5));
+                share = around.length / list.length;
+                list = around;
+            }
+        }
+        this.traffic.around = this.crowd.around = share < 1 ? list : null;
+        const population = this.population * share;
+        const usable = network.list.length > 1;
+        const busy = list.reduce((sum, node) => sum + Math.min(1.3, (loads[node.key] || 0) / 100) * node.lanes * 0.55, 0);
+        const cars = Math.min(this.most.cars, list.length * 1.7, busy * 1.25 + list.length * 0.35 + population / 30 + 1);
+        this.traffic.resize(usable ? Math.round(cars) : 0);
+        this.crowd.resize(usable ? Math.round(Math.min(this.most.people, list.length * 3, 2 + population / 4)) : 0);
+    }
+
+    dust(x, z, w, d, amount = 26, y = 0.05) {
         for (let i = 0; i < amount; i++) {
             const a = (i / amount) * Math.PI * 2;
             const shade = 0.62 + Math.random() * 0.16;
             this.puffs.emit({
-                x: x + Math.cos(a) * w * 0.42, y: 0.05, z: z + Math.sin(a) * d * 0.42, vx: Math.cos(a) * (0.5 + Math.random() * 0.5),
+                x: x + Math.cos(a) * w * 0.42, y, z: z + Math.sin(a) * d * 0.42, vx: Math.cos(a) * (0.5 + Math.random() * 0.5),
                 vy: 0.12 + Math.random() * 0.3, vz: Math.sin(a) * (0.5 + Math.random() * 0.5), drag: 2.4, life: 0.7 + Math.random() * 0.6,
                 size: 0.34, r: shade, g: shade * 0.92, b: shade * 0.78, alpha: 0.5,
             });
         }
     }
 
-    update(delta, time, light) {
-        if (this.roads?.tiles.size > 1) {
-            this.traffic.forEach((crowd) => crowd.update(delta, this.roads, time));
-            this.people.update(delta, this.roads, time);
+    update(delta, time, light, camera, target) {
+        this.gatherClock += delta;
+        if (this.gatherClock > 0.8) {
+            this.gatherClock = 0;
+            const reach = Math.min(34, Math.max(12, camera.position.distanceTo(target) * 0.75));
+            const { view } = this;
+            if (!view || Math.hypot(view.x - target.x, view.z - target.z) > 2 || Math.abs(view.reach - reach) > 2) {
+                this.view = { x: target.x, z: target.z, reach };
+                this.gather();
+            }
+        }
+        this.traffic.update(delta);
+        this.crowd.update(delta);
+        this.fleet.draw(this.traffic.cars, this.traffic.between, camera);
+        this.people.draw(this.crowd.people, time, camera);
+        this.lightClock += delta;
+        if (this.lightClock > 0.15 && this.roads) {
+            this.lightClock = 0;
+            this.roads.showSignals(this.traffic);
         }
         this.smokeClock += delta;
         if (this.smokeClock > 0.22) {
@@ -291,4 +180,36 @@ export class Life {
         }
         this.puffs.update(delta, light);
     }
+}
+
+/** Where cars are bound for, and which doors people can use from which pavement. */
+function streetLife(network, records) {
+    const places = [];
+    const doors = new Map();
+    records.forEach((record) => {
+        if (isRoad(record.model_key)) {
+            return;
+        }
+        const nodes = new Set();
+        const front = [2, 1, 0, 3][record.rotation / 90];
+        const open = record.model_key === 'park';
+        record.tiles.forEach((tile) => {
+            const centre = tileCenter(tile.x, tile.y);
+            SIDES.forEach(([dx, dz], side) => {
+                const node = network.at(tile.x + dx, tile.y + dz);
+                if (!node) {
+                    return;
+                }
+                nodes.add(node);
+                if (side === front || open) {
+                    const inside = open ? 0 : 0.2;
+                    doors.set(node.x + ',' + node.y + ',' + opposite(side), {
+                        kind: open ? 'park' : 'building', x: centre.x + dx * 0.47, z: centre.z + dz * 0.47, inX: centre.x + dx * inside, inZ: centre.z + dz * inside,
+                    });
+                }
+            });
+        });
+        places.push({ nodes: [...nodes], weight: (PULL[record.model_key] || 8) * record.level });
+    });
+    return { places, doors };
 }

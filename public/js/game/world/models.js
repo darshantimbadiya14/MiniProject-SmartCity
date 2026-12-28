@@ -2,7 +2,8 @@ import { Builder } from './builder.js';
 
 /**
  * Every structure in the game, at each of its three levels. Models stand on the
- * ground, face +z, and stay inside their own footprint.
+ * ground, face +z, and stay inside their own footprint. Gardens have no base of
+ * their own: the grass of the land runs through them from plot to plot.
  */
 
 const TRIM = 0xf1ede2;
@@ -20,12 +21,9 @@ export const TINTS = {
 const FOOTPRINTS = { hospital: [2, 1], stadium: [2, 2] };
 export const nativeFootprint = (key) => FOOTPRINTS[key] || [1, 1];
 
-function lawn(b, w = 0.96, d = 0.96, color = 0xc7dba0) {
-    b.box('lawn', w, 0.012, d, 0, 0, 0, color);
-}
-
-function forecourt(b, w = 0.96, d = 0.96, color = 0xe4dfd4) {
-    b.box('paving', w, 0.014, d, 0, 0, 0, color);
+/** Paved right up to the edge and level with the pavement, so plots run together. */
+function forecourt(b, w = 1, d = 1, color = 0xe4dfd4) {
+    b.box('paving', w, 0.02, d, 0, 0, 0, color);
 }
 
 function rooftop(b, w, d, y, wall = 0xd8d2c4) {
@@ -50,7 +48,6 @@ function solar(b, x, y, z, count) {
 }
 
 function house(b, level) {
-    lawn(b);
     const w = [0.5, 0.52, 0.5][level - 1];
     const d = [0.42, 0.46, 0.48][level - 1];
     const h = [0.27, 0.48, 0.52][level - 1];
@@ -94,7 +91,6 @@ function house(b, level) {
 }
 
 function apartment(b, level) {
-    lawn(b);
     const floors = [4, 6, 9][level - 1];
     const w = 0.72;
     const d = [0.44, 0.44, 0.5][level - 1];
@@ -226,7 +222,7 @@ function rooftopFrame(b, w, y, z) {
 }
 
 function factory(b, level) {
-    b.box('concrete', 0.96, 0.012, 0.96, 0, 0, 0, 0xb9b4aa);
+    b.box('concrete', 1, 0.02, 1, 0, 0, 0, 0xb9b4aa);
     const w = 0.78;
     const d = [0.42, 0.5, 0.54][level - 1];
     const h = [0.28, 0.33, 0.38][level - 1];
@@ -274,7 +270,6 @@ function factory(b, level) {
 }
 
 function school(b, level) {
-    lawn(b);
     const floors = level;
     const h = floors * 0.26;
     const z = -0.2;
@@ -313,7 +308,7 @@ function ringGeometry(radius) {
 }
 
 function hospital(b, level) {
-    forecourt(b, 1.96, 0.96);
+    forecourt(b, 2, 1);
     const floors = [3, 4, 6][level - 1];
     const h = floors * 0.26;
     const z = -0.18;
@@ -379,8 +374,7 @@ function police(b, level) {
 }
 
 function park(b, level) {
-    lawn(b, 0.98, 0.98, 0xc2dd96);
-    b.box('paving', 0.13, 0.006, 0.98, 0, 0.011, 0, 0xe9dcc2).box('paving', 0.98, 0.0055, 0.13, 0, 0.011, 0, 0xe9dcc2);
+    b.box('paving', 0.13, 0.006, 1, 0, 0.011, 0, 0xe9dcc2).box('paving', 1, 0.0055, 0.13, 0, 0.011, 0, 0xe9dcc2);
     b.cyl('paving', 0.2, 0.2, 0.008, 0, 0.011, 0, 0xe9dcc2, 26);
     const spots = [[-0.33, -0.33, 1.5], [0.34, -0.3, 1.3], [-0.31, 0.34, 1.25], [0.33, 0.35, 1.45], [-0.18, -0.4, 0.95], [0.42, 0.16, 0.95]];
     spots.slice(0, 3 + level).forEach(([x, z, s], i) => b.tree(x, z, s, i + 1));
@@ -412,7 +406,7 @@ function park(b, level) {
 }
 
 function stadium(b, level) {
-    forecourt(b, 1.96, 1.96);
+    forecourt(b, 2, 2);
     const tiers = level + 1;
     const rx = 0.62;
     const rz = 0.46;

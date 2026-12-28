@@ -40,11 +40,4 @@ class RulesTest extends TestCase
         $this->assertSame([['x' => 3, 'y' => 4], ['x' => 4, 'y' => 4]], Footprint::tiles(3, 4, 2, 1, 0));
         $this->assertSame([['x' => 3, 'y' => 4], ['x' => 3, 'y' => 5]], Footprint::tiles(3, 4, 2, 1, 90));
     }
-
-    public function test_land_is_bought_outward_from_owned_tiles(): void
-    {
-        $order = Footprint::reachable([['x' => 3, 'y' => 0], ['x' => 1, 'y' => 0], ['x' => 2, 'y' => 0], ['x' => 9, 'y' => 9]], ['0,0' => true]);
-
-        $this->assertSame([1, 2, 3], array_column($order, 'x'));
-    }
 }
