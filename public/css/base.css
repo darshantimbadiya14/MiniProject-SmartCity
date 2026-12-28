@@ -1,0 +1,110 @@
+/* Shared by every page: type, colour, buttons, fields. The look borrows from
+   road signs: Overpass is an open version of the highway lettering. */
+@font-face {
+    font-family: Overpass; font-weight: 100 900; font-display: swap;
+    src: url(../fonts/overpass-latin-wght-normal.woff2) format("woff2");
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+    font-family: Overpass; font-weight: 100 900; font-display: swap;
+    src: url(../fonts/overpass-latin-ext-wght-normal.woff2) format("woff2");
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113;
+}
+
+:root {
+    --ink: #12221f;
+    --ink-soft: #4d5f59;
+    --paper: #f1f3ec;
+    --paper-deep: #dfe4d8;
+    --line: #c5cdbf;
+    --sign: #0f5a45;
+    --sign-deep: #0a3e30;
+    --night: #0b1c1c;
+    --amber: #f6b93b;
+    --amber-deep: #c98710;
+    --coral: #c8402f;
+    --coral-deep: #8f2a1d;
+    --money: #9a6500;
+    --people: #0d6f80;
+    --mood: #2f7d3a;
+    --radius: 12px;
+    --lift: 0 2px 4px rgb(8 24 20 / .18), 0 12px 28px rgb(8 24 20 / .22);
+    font-family: Overpass, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, h4, p, dl, dd, ul, ol, figure, fieldset { margin: 0; }
+ul, ol, fieldset { padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+body { min-height: 100vh; min-height: 100dvh; }
+h1, h2, h3 { line-height: 1.1; font-weight: 800; letter-spacing: -.015em; text-wrap: balance; }
+img, svg { display: block; max-width: 100%; }
+img { height: auto; }
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+table { border-collapse: collapse; width: 100%; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--amber); outline-offset: 2px; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.icon { width: 1.35em; height: 1.35em; flex: none; }
+.muted { color: var(--ink-soft); }
+.num { font-variant-numeric: tabular-nums; }
+
+/* Buttons sit proud of the surface and go down when pressed. */
+.btn, .key {
+    --face: var(--amber); --edge: var(--amber-deep); --text: #2b1c00;
+    display: inline-flex; align-items: center; justify-content: center; gap: .5em;
+    border: 0; border-radius: 10px; background: var(--face); color: var(--text);
+    font-weight: 750; text-decoration: none; white-space: nowrap; user-select: none;
+    box-shadow: 0 4px 0 var(--edge), 0 8px 14px rgb(8 24 20 / .22);
+    transition: transform .09s, box-shadow .09s, filter .15s;
+    touch-action: manipulation;
+}
+.btn { min-height: 46px; padding: .5em 1.25em .42em; }
+.key { width: 42px; height: 42px; --face: #fbfcf8; --edge: #b4beb0; --text: var(--ink); }
+.btn:hover, .key:hover { filter: brightness(1.06); }
+.btn:active, .key:active, .key[aria-pressed="true"] { transform: translateY(3px); box-shadow: 0 1px 0 var(--edge), 0 2px 4px rgb(8 24 20 / .2); }
+.btn:disabled, .key:disabled { filter: grayscale(.9) opacity(.55); cursor: not-allowed; transform: none; }
+.btn-danger { --face: var(--coral); --edge: var(--coral-deep); --text: #fff; }
+.btn-sign { --face: var(--sign); --edge: var(--sign-deep); --text: #fff; }
+.btn-quiet { --face: #fbfcf8; --edge: #b4beb0; --text: var(--ink); }
+.btn-big { min-height: 58px; font-size: 1.2rem; padding-inline: 1.6em; border-radius: 12px; }
+
+/* A road sign: green board, white line just inside the edge. */
+.sign {
+    background: var(--sign); color: #fff; border-radius: var(--radius);
+    box-shadow: inset 0 0 0 3px var(--sign), inset 0 0 0 5px rgb(255 255 255 / .92), var(--lift);
+}
+
+.field { display: grid; gap: .35rem; }
+.field label { font-weight: 700; }
+.field input:not([type="range"]) {
+    width: 100%; min-height: 46px; padding: .5em .8em .4em; border: 2px solid var(--line); border-radius: 9px; background: #fff;
+}
+.field input:focus { border-color: var(--sign); outline: 3px solid rgb(15 90 69 / .22); outline-offset: 0; }
+.field input[aria-invalid="true"] { border-color: var(--coral); }
+.field-help { font-size: .9rem; color: var(--ink-soft); }
+.field-error, .form-error { font-size: .93rem; font-weight: 650; color: var(--coral); }
+
+.flash {
+    display: flex; align-items: center; gap: .6em; padding: .7em 1em .6em; border-radius: 10px;
+    background: #d9ebd3; color: #1c4a24; font-weight: 650;
+}
+.flash-bad { background: #f7dcd6; color: #7c2417; }
+
+.tone-money { color: var(--money); }
+.tone-people { color: var(--people); }
+.tone-mood { color: var(--mood); }
+.tone-score { color: #6a4bb0; }
+.tone-bad { color: var(--coral); }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

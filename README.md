@@ -1,55 +1,50 @@
 # Smart City Simulator
 
-A city-building game that runs in the browser. Players sign up, get a plot of land and a starting budget, and grow a 3D city by placing buildings, laying roads and buying more land. Every choice affects the city's budget, population, happiness and score.
+A 3D city-building game that runs in the browser. Players found a city, get a plot of land and a starting budget, and grow it by laying roads, placing buildings and buying more land. Every choice affects the budget, population, happiness and score.
 
 ## Features
 
-- **3D city view** built with Three.js on a 20×20 tile map
-- **14 building types**: homes, shops, offices, a factory, roads, services, a park and a stadium
-- **Building upgrades** through three levels, plus rotation and removal
-- **Area selection** (hold Shift and drag) to build roads, buy land or clear several tiles at once
-- **Live economy**: income, upkeep, housing capacity and a tax rate that each player sets
-- **Leaderboard** ranking cities by score
-- **Admin panel** for managing players, cities, building stats and game settings
+- **3D world** on a 20×20 map, with a river valley, day and night, moving traffic and lit windows
+- **14 building types** with three upgrade levels each
+- **Roads that join up** into bends, junctions and squares. Drag to lay them
+- **Area selection** to buy, pave or clear many tiles at once
+- **Live economy**: income, upkeep, housing and a tax rate each player sets
+- **Leaderboard** drawn as a skyline
+- **Admin pages** for players, cities, building prices and game settings
+- Works with mouse, keyboard and touch, on desktop, tablet and phone
 
 ## Built with
 
-- PHP 8 (no framework) with PDO
+- PHP 8.3 and Laravel 13
 - MySQL
-- HTML, CSS and JavaScript
-- Three.js, loaded from a CDN, so the game needs an internet connection
+- Three.js, plain CSS and JavaScript modules
+
+There is no front-end build step. Everything the browser needs is in `public/`, so the game also runs without an internet connection.
 
 ## Getting started
 
-You need PHP 8.0 or newer, MySQL and Apache. [Laragon](https://laragon.org/) and XAMPP both include all three.
+You need PHP 8.3 or newer, Composer, MySQL and Apache. [Laragon](https://laragon.org/) can provide all of them.
 
-1. **Clone the project** into your web root (`C:\laragon\www` for Laragon, `htdocs` for XAMPP):
+1. Clone the project into your web root and install the PHP packages:
 
    ```
    git clone https://github.com/darshantimbadiya14/MiniProject-SmartCity.git smartcity
    cd smartcity
+   composer install
    ```
 
-2. **Create the database.** Run this in Command Prompt or a Bash terminal (add `-p` if your MySQL user has a password):
+2. Copy `.env.example` to `.env`. Change the `DB_` values if your MySQL login is different.
+
+3. Create the key, the tables and the building types. Answer yes if you are asked to create the database:
 
    ```
-   mysql -u root < database/schema.sql
+   php artisan key:generate
+   php artisan migrate --seed
    ```
 
-   This creates a database named `smartcity` with its tables, building types and game settings. You can also import the file with HeidiSQL or phpMyAdmin.
+4. Open `http://smartcity.test/` with Laragon, or run `php artisan serve` and open the address it shows.
 
-3. **Create your settings file.** Copy `.env.example` to `.env` and change the values if your MySQL login is different:
-
-   ```
-   DB_HOST=127.0.0.1
-   DB_NAME=smartcity
-   DB_USER=root
-   DB_PASS=
-   ```
-
-4. **Open the game** at `http://localhost/smartcity/`, or `http://smartcity.test/` if you use Laragon's automatic virtual hosts.
-
-To check the database connection, open `api/health.php`. It should return `{"status":"ok","db":"connected"}`.
+A database from the older, non-Laravel version keeps its players and cities. Point `.env` at it and run step 3 as normal.
 
 ## Creating an admin
 
@@ -59,31 +54,51 @@ Sign up in the game, then run this with your own email:
 UPDATE smartcity.users SET is_admin = 1 WHERE email = 'you@example.com';
 ```
 
-Log in at `admin/login.php`. After that, you can make other accounts admins from the **Users** page.
+Sign in at `/admin/login`. After that, you can make other players admins from their page.
 
-## How to play
+## Controls
 
-1. Choose a building from the Build Menu, then click a tile on your land to place it. Press **Q** or **E** to rotate it first.
-2. Build homes to add housing. Residents move in gradually, faster or slower depending on tax and happiness.
-3. Add shops, offices and factories for income. Parks and services raise happiness.
-4. Buy neighbouring tiles to expand, and upgrade buildings to get more from them.
+| Action | Mouse and keyboard | Touch |
+| --- | --- | --- |
+| Turn the view | Drag | Two fingers |
+| Move around | Right-drag, WASD or arrow keys | One finger |
+| Zoom | Scroll | Pinch |
+| Lay a road | Pick a road, then drag | The same |
+| Rotate a building | Q and E | Rotate buttons |
+| Select an area | Shift and drag | **Select area**, then drag |
+| Cancel | Esc | Close button |
 
-The economy updates once per tick, which is 60 seconds by default.
+If the game runs slowly, choose **Fast** under Graphics in the menu.
 
 ## Project structure
 
 ```
-admin/       Admin panel pages
-api/         JSON endpoints used by the game
-assets/      Stylesheets and JavaScript, including the 3D scene
-database/    Database schema and starting data
-includes/    Shared PHP: database, sessions, economy and level rules
-index.php    Landing page
-game.php     The game
+app/Game/          Rules: levels, economy, footprints
+app/Services/      Building, land and city updates
+app/Http/          Pages, game API and admin
+database/          Tables, building types and settings
+resources/views/   Pages
+public/js/game/    The game: interface in the root, 3D engine in world/
+public/css/        Styles
+tests/             Automated tests
 ```
+
+## Tests
+
+```
+php artisan test
+```
+
+The tests use a temporary in-memory database and never touch your cities.
 
 ## Before putting it online
 
+- Set `APP_ENV=production` and `APP_DEBUG=false` in `.env`.
 - Use a MySQL user with a strong password instead of `root`.
-- Keep the included `.htaccess`, which stops browsers from opening `.env`. It only works on Apache with `AllowOverride` enabled.
-- Remove the `database/` folder from the server or block access to it.
+- Point the web server at the `public/` folder. If you cannot, keep the root `.htaccess`, which does the same job on Apache.
+
+## Credits
+
+- [Three.js](https://threejs.org/), MIT licence
+- Textures from [Poly Haven](https://polyhaven.com/), CC0
+- [Overpass](https://github.com/RedHatOfficial/Overpass) typeface, SIL Open Font Licence

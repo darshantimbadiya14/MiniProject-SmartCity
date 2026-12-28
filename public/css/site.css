@@ -1,0 +1,192 @@
+/* Pages outside the game. Each has its own setting; they share only the signs. */
+.brand { display: inline-block; padding: .62rem 1.1rem .42rem; font-size: 1.15rem; font-weight: 800; letter-spacing: -.01em; text-decoration: none; line-height: 1.2; }
+.site-nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem clamp(1rem, 3vw, 2.4rem); }
+.site-nav nav { display: flex; align-items: center; gap: clamp(.7rem, 2vw, 1.5rem); }
+.site-nav nav a:not(.btn) { font-weight: 700; text-decoration: none; padding: .4rem 0 .2rem; border-bottom: 3px solid transparent; }
+.site-nav nav a:not(.btn):hover, .site-nav nav a[aria-current] { border-color: var(--amber); }
+
+/* ---- Home: a view over the valley --------------------------------------- */
+.home { background: var(--paper); }
+.hero { position: relative; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; background: #b9cfd4; isolation: isolate; }
+.hero-scene { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: 62% 60%; opacity: 0; transition: opacity 1.3s; }
+.hero[data-time="day"] [data-scene="day"], .hero[data-time="dusk"] [data-scene="dusk"], .hero[data-time="night"] [data-scene="night"] { opacity: 1; }
+.hero .site-nav { color: var(--ink); transition: color 1.3s; }
+.hero:not([data-time="day"]) .site-nav { color: #fff; }
+
+.gantry { margin: auto 0 0 clamp(1rem, 6vw, 6rem); width: min(33rem, calc(100% - 2rem)); padding-bottom: clamp(6rem, 17vh, 10rem); position: relative; }
+.gantry::before, .gantry::after { content: ""; position: absolute; z-index: -1; top: 60%; bottom: 0; width: 15px; background: #6c7674; box-shadow: inset 5px 0 0 #97a19e, inset -3px 0 0 #525b59; }
+.gantry::before { left: 13%; }
+.gantry::after { right: 13%; }
+.gantry-board { padding: 2.1rem 2.3rem 2rem; border-radius: 20px; box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px #fff, 0 24px 60px rgb(4 24 18 / .42); }
+.gantry-board h1 { font-size: clamp(2.6rem, 6vw, 4rem); font-weight: 850; letter-spacing: -.035em; line-height: .98; }
+.gantry-board > p { margin-top: .9rem; font-size: 1.14rem; max-width: 27em; color: #e2efe9; }
+.gantry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.6rem; margin-top: 1.5rem; padding-bottom: 4px; }
+.gantry-link { font-weight: 700; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.daylight { position: absolute; right: clamp(1rem, 3vw, 2.4rem); bottom: 1.6rem; display: flex; background: rgb(11 28 28 / .84); border-radius: 12px; padding: 5px; }
+.daylight button { display: flex; align-items: center; gap: .5rem; border: 0; background: none; color: #d2ded8; font-weight: 700; padding: .6rem 1rem .5rem; border-radius: 8px; }
+.daylight button:hover { color: #fff; }
+.daylight button[aria-pressed="true"] { background: var(--amber); color: #2b1c00; }
+
+.street { background: var(--paper); padding-top: clamp(3.5rem, 8vw, 6rem); }
+.street-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.5rem 3rem; padding-inline: clamp(1rem, 6vw, 6rem); }
+.street-head h2 { font-size: clamp(1.9rem, 4vw, 2.9rem); max-width: 15em; letter-spacing: -.03em; }
+.street-head p { margin-top: .6rem; font-size: 1.1rem; color: var(--ink-soft); }
+.level-switch { display: flex; background: var(--paper-deep); border-radius: 11px; padding: 4px; }
+.level-switch button { border: 0; background: none; border-radius: 8px; padding: .6rem 1.1rem .45rem; font-weight: 700; }
+.level-switch button[aria-pressed="true"] { background: var(--sign); color: #fff; }
+/* The buildings stand on the kerb; the road runs underneath the whole row. */
+.street-row { display: flex; overflow-x: auto; margin-top: 2.4rem; padding-inline: clamp(1rem, 6vw, 6rem); scrollbar-width: thin; scrollbar-color: #7d8a85 transparent;
+    background: linear-gradient(var(--paper) 172px, #b9b4a8 172px 188px, #8d887c 188px 194px, #3f4446 194px); }
+.street-row li { flex: none; width: 224px; text-align: center; color: #fff; padding-bottom: 1.7rem; }
+.street-row img { width: 224px; height: 180px; object-fit: contain; object-position: 50% 100%; transform-origin: 50% 90%; }
+.street-row h3 { margin-top: 3.6rem; font-size: 1.24rem; position: relative; }
+.street-row h3::before { content: ""; position: absolute; left: 27%; width: 46%; top: -2rem; height: 7px; background: #e9e6da; }
+.street-row p { color: #ccd2ce; min-height: 1.5em; }
+.street-row b { font-size: 1.08rem; color: var(--amber); }
+
+.tour { padding: clamp(3.5rem, 8vw, 6rem) clamp(1rem, 6vw, 6rem); background: var(--paper); }
+.tour h2 { font-size: clamp(1.9rem, 4vw, 2.9rem); letter-spacing: -.03em; }
+.tour-map { position: relative; margin-top: 1.8rem; }
+.tour-map img { border-radius: 18px; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.tour-map li { position: absolute; left: var(--x); top: var(--y); width: 14.5rem; transform: translate(-50%, calc(-100% - 26px)); background: var(--paper); padding: .8rem 1rem .65rem; border-radius: 10px; line-height: 1.35; box-shadow: var(--lift); }
+.tour-map li b { color: var(--sign); font-weight: 800; }
+.tour-map li::before { content: ""; position: absolute; left: 50%; top: 100%; width: 3px; height: 26px; background: var(--paper); transform: translateX(-50%); }
+.tour-map li::after { content: ""; position: absolute; left: 50%; top: calc(100% + 20px); width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--paper); background: var(--amber); transform: translateX(-50%); }
+
+.valley { position: relative; isolation: isolate; color: #fff; min-height: 72vh; display: grid; align-items: center; padding: 5rem clamp(1rem, 6vw, 6rem); background: var(--night); overflow: hidden; }
+.valley > img { position: absolute; inset: 0; z-index: -2; width: 100%; height: 100%; object-fit: cover; object-position: 70% 60%; }
+.valley::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgb(6 18 24 / .88), rgb(6 18 24 / .1) 75%); }
+.valley h2 { font-size: clamp(2rem, 5vw, 3.4rem); letter-spacing: -.03em; max-width: 12em; }
+.valley p { font-size: 1.15rem; max-width: 30em; margin: .9rem 0 1.6rem; color: #d7e3df; }
+
+@media (max-width: 960px) {
+    .tour-map li, .tour-map li::before, .tour-map li::after { position: static; transform: none; width: auto; content: none; }
+    .tour-map ol { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .tour-map li { background: #fff; box-shadow: none; }
+}
+@media (max-width: 560px) {
+    .tour-map ol { grid-template-columns: 1fr; }
+    .gantry { margin-left: 1rem; padding-bottom: 7.2rem; }
+    .gantry-board { padding: 1.7rem 1.6rem 1.6rem; }
+    .daylight { left: 1rem; right: 1rem; justify-content: space-between; bottom: 1rem; }
+    .daylight button { padding-inline: .8rem; }
+    .site-nav nav { gap: .85rem; font-size: .95rem; }
+    .site-nav .btn { min-height: 40px; padding-inline: .9em; }
+    .brand { font-size: 1rem; padding-inline: .85rem; white-space: nowrap; }
+}
+
+/* ---- Sign in: arriving at night ------------------------------------------ */
+.gate { background: var(--night) url(../img/scene-night.webp) 70% 60% / cover fixed; display: grid; grid-template-rows: auto 1fr; padding: 1.1rem clamp(1rem, 3vw, 2.4rem) 0; }
+.gate > .brand { justify-self: start; }
+.gate-booth { align-self: end; justify-self: start; width: min(27rem, 100%); margin: 2rem 0 0 clamp(0rem, 5vw, 6rem); background: var(--paper); border-radius: 20px 20px 0 0; padding: 2.3rem 2.2rem 2.2rem; box-shadow: 0 0 90px rgb(255 205 120 / .28), 0 20px 60px rgb(0 0 0 / .5); position: relative; }
+/* Barrier arm across the top of the booth. */
+.gate-booth::before { content: ""; position: absolute; left: 0; bottom: 100%; width: min(150%, 92vw); height: 15px; margin-bottom: 12px; border-radius: 4px; transform-origin: 0 50%; transform: rotate(-7deg);
+    background: repeating-linear-gradient(115deg, #fff 0 34px, var(--coral) 34px 68px); box-shadow: 0 4px 10px rgb(0 0 0 / .4); animation: barrier 1.1s .15s cubic-bezier(.3, .9, .4, 1) backwards; }
+@keyframes barrier { from { transform: none; } }
+.gate-booth h1 { font-size: 2.1rem; }
+.gate-booth form, .deed-form, .paper { display: grid; gap: 1.05rem; }
+.gate-booth form { margin: 1.4rem 0 1.4rem; }
+.gate-booth .flash { margin-top: 1rem; }
+.gate-booth .btn, .deed-form .btn { margin-top: .3rem; }
+
+/* ---- Register: a land deed ----------------------------------------------- */
+.survey { background: #d9dfca; background-image: linear-gradient(#c8d0b7 1px, transparent 1px), linear-gradient(90deg, #c8d0b7 1px, transparent 1px); background-size: 34px 34px; padding: 1.1rem clamp(1rem, 3vw, 2.4rem) 3rem; }
+.deed { display: grid; grid-template-columns: 1.1fr 1fr; max-width: 66rem; margin: 2.2rem auto 0; background: #fffef8; box-shadow: 0 2px 0 #b9c1a8, 0 24px 60px rgb(40 52 24 / .25); border-radius: 6px; }
+.deed-plot { background: #e9eedb; border-right: 2px dashed #a9b394; display: grid; align-items: center; border-radius: 6px 0 0 6px; overflow: hidden; }
+.deed-plot svg { width: 100%; height: 100%; }
+.contour { fill: none; stroke: #b3bf98; stroke-width: .9; }
+.stream { fill: none; stroke: #8fb9c4; stroke-width: 7; }
+.plot rect { fill: #cbdcae; stroke: #9db17b; stroke-width: .6; animation: plot .4s backwards; }
+.limits { fill: none; stroke: var(--sign); stroke-width: 2.4; }
+.deed-plot text { text-anchor: middle; font-size: 11.5px; font-weight: 800; fill: var(--sign-deep); }
+.deed-plot .small { font-size: 6.6px; font-weight: 600; }
+.deed-form { padding: 2.4rem 2.5rem 2.3rem; }
+.deed-form h1 { font-size: 2.5rem; letter-spacing: -.03em; }
+.deed-form .muted { margin-top: -.7rem; }
+.deed-form input:not(:focus) { background: #fffef8; border-width: 0 0 2px !important; border-radius: 0 !important; padding-inline: .1rem !important; border-color: #8d987d !important; }
+.deed-form input[aria-invalid="true"] { border-color: var(--coral) !important; }
+@media (max-width: 800px) {
+    .deed { grid-template-columns: 1fr; margin-top: 1.2rem; }
+    .deed-plot { border-right: 0; border-bottom: 2px dashed #a9b394; border-radius: 6px 6px 0 0; }
+    .deed-plot svg { height: 13rem; }
+    .deed-form { padding: 1.7rem 1.4rem; }
+}
+
+/* ---- Leaderboard: the skyline -------------------------------------------- */
+.skyline-page { background: #14233b; color: #fff; }
+.skyline-head { text-align: center; padding: 1.4rem 1rem 0; }
+.skyline-head h1 { font-size: clamp(2.6rem, 7vw, 4.6rem); letter-spacing: -.04em; }
+.skyline-head p { color: #bccbe0; font-size: 1.12rem; margin-top: .5rem; }
+.skyline-empty { text-align: center; padding: 6rem 1rem; }
+.skyline { display: flex; align-items: flex-end; justify-content: center; gap: clamp(3px, .8vw, 12px); height: clamp(15rem, 46vh, 26rem); padding: 2.4rem 1rem 0; border-bottom: 16px solid #33393d; box-shadow: 0 4px 0 #8d887c; }
+.tower { flex: 1 1 0; max-width: 92px; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; text-align: center; }
+.tower-block { height: calc(14% + 74% * var(--h)); background-color: #2b3f5e; border-radius: 3px 3px 0 0; border-top: 5px solid #46608a; transform-origin: bottom; animation: rise .7s calc(var(--i) * 45ms) cubic-bezier(.2, .9, .3, 1.1) backwards;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 96'%3E%3Crect x='3' y='4' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='4' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='4' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='28' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='52' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='52' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='76' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='88' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='88' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='88' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='88' width='6' height='6' fill='%233d5374'/%3E%3C/svg%3E"); background-size: 100% auto; }
+.tower:nth-child(3n) .tower-block { background-position: 0 30%; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 96'%3E%3Crect x='3' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='4' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='28' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='52' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='52' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='76' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='76' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='76' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='88' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='88' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='88' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='88' width='6' height='6' fill='%233d5374'/%3E%3C/svg%3E"); }
+.tower:nth-child(3n+1) .tower-block { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 96'%3E%3Crect x='3' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='4' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='4' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='16' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='16' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='28' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='28' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='28' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='28' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='40' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='40' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='52' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='52' width='6' height='6' fill='%233d5374'/%3E%3Crect x='3' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='15' y='64' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='64' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='27' y='76' width='6' height='6' fill='%233d5374'/%3E%3Crect x='39' y='76' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='3' y='88' width='6' height='6' fill='%233d5374'/%3E%3Crect x='15' y='88' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='27' y='88' width='6' height='6' fill='%23ffd080'/%3E%3Crect x='39' y='88' width='6' height='6' fill='%23ffd080'/%3E%3C/svg%3E"); }
+.tower-you .tower-block { border-color: var(--amber); }
+.tower-score { font-weight: 800; padding-bottom: .3rem; font-variant-numeric: tabular-nums; }
+.tower-you .tower-score { color: var(--amber); }
+@keyframes rise { from { transform: scaleY(0); } }
+.roll { max-width: 52rem; margin: 0 auto; padding: 2.4rem 1rem 4rem; }
+.roll li { display: grid; grid-template-columns: 3rem 1fr auto 4.6rem; align-items: center; gap: 1rem; padding: .85rem 1rem .7rem; border-bottom: 1px solid #2c3f5c; font-variant-numeric: tabular-nums; }
+.roll small { color: #a9bad2; font-size: .95rem; }
+.roll strong { font-size: 1.12rem; overflow-wrap: anywhere; }
+.roll-rank, .roll-score { font-size: 1.4rem; font-weight: 850; }
+.roll-score { text-align: right; }
+.roll-pop { color: #bccbe0; }
+.roll .you { background: var(--sign); border-radius: 10px; border-color: transparent; }
+.roll .you small, .roll .you .roll-pop { color: #d5e8df; }
+@media (max-width: 600px) {
+    .roll li { grid-template-columns: 2rem 1fr auto; }
+    .roll-pop { display: none; }
+    .roll small { display: block; line-height: 1.25; }
+    .tower:nth-child(n+11):not(.tower-you) { display: none; }
+}
+
+/* ---- Account: the mayor's desk ------------------------------------------- */
+.desk { background: #6b4a33; background-image: repeating-linear-gradient(91deg, rgb(0 0 0 / .06) 0 2px, transparent 2px 9px, rgb(255 255 255 / .025) 9px 11px, transparent 11px 23px); }
+.desk .site-nav { background: rgb(28 16 9 / .55); color: #fff; }
+.desk main { max-width: 60rem; margin: 0 auto; padding: 2.4rem 1rem 4rem; display: grid; gap: 1.8rem; }
+.id-card { display: grid; grid-template-columns: 15rem 1fr; background: #fbfaf2; border-radius: 16px; overflow: hidden; box-shadow: 0 3px 0 #cdc7b2, 0 26px 50px rgb(20 10 4 / .5); max-width: 45rem; width: 100%; justify-self: center; transform: rotate(-1.1deg); }
+.id-map { background: #bfd19c; display: grid; place-items: center; text-align: center; min-height: 12rem; }
+.id-map svg { width: 100%; height: 100%; }
+.id-body { padding: 1.5rem 1.8rem 1.2rem; }
+.id-kind { color: #fff; background: var(--sign); display: inline-block; font-weight: 750; border-radius: 5px; padding: .16em .7em .02em; }
+.id-body h1 { font-size: clamp(1.8rem, 4vw, 2.5rem); margin-top: .5rem; overflow-wrap: anywhere; }
+.id-body dl { display: flex; flex-wrap: wrap; gap: .7rem 2rem; margin-top: .9rem; }
+.id-body dt { font-size: .88rem; color: var(--ink-soft); line-height: 1.2; }
+.id-body dd { font-size: 1.16rem; font-weight: 750; overflow-wrap: anywhere; }
+.id-since { margin-top: 1rem; padding-top: .6rem; border-top: 1px solid var(--line); color: var(--ink-soft); }
+.papers { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem; align-items: start; }
+.paper { background: #fffef9; padding: 1.7rem 1.7rem 1.9rem; box-shadow: 0 14px 34px rgb(20 10 4 / .4); border-radius: 3px; }
+.paper:last-child { transform: rotate(.5deg); }
+.paper h2 { font-size: 1.45rem; }
+.paper .btn { justify-self: start; margin-top: .2rem; }
+.leave { justify-self: center; }
+@media (max-width: 700px) {
+    .papers, .id-card { grid-template-columns: 1fr; }
+    .id-card { transform: none; }
+    .id-map svg { height: 11rem; }
+    .paper:last-child { transform: none; }
+}
+
+/* City plans, used here and in the admin pages */
+.city-map { display: block; }
+.map-wild { fill: #a9bf84; }
+.map-land { fill: #d3e0b8; }
+.map-road { fill: #575d60; }
+.map-residential { fill: #c8553d; }
+.map-commercial { fill: #2f6f9f; }
+.map-industrial { fill: #6d5a86; }
+.map-service { fill: #fdfdfb; stroke: #a33; stroke-width: .07; }
+.map-other { fill: #3f8a4c; }
+
+/* ---- Errors: roadworks ---------------------------------------------------- */
+.roadblock { background: #3f4446; color: #fff; display: grid; place-items: center; text-align: center; padding: 2rem 1rem; }
+.roadblock::before { content: ""; position: fixed; left: calc(50% - 7px); top: 0; bottom: 0; width: 14px; background: repeating-linear-gradient(#e9e6da 0 60px, transparent 60px 120px); opacity: .28; }
+.roadblock main { position: relative; background: #3f4446; padding: 1.6rem 1rem; }
+.diamond { width: 8.4rem; height: 8.4rem; margin: 1.6rem auto 3rem; background: var(--amber); border-radius: 14px; transform: rotate(45deg); display: grid; place-items: center; box-shadow: inset 0 0 0 5px var(--amber), inset 0 0 0 9px #231a06, 0 14px 30px rgb(0 0 0 / .4); }
+.diamond b { transform: rotate(-45deg); color: #231a06; font-size: 2.7rem; font-weight: 850; padding-top: .1em; }
+.roadblock h1 { font-size: clamp(2rem, 5vw, 3rem); }
+.roadblock p { max-width: 28em; margin: .8rem auto 1.7rem; color: #d3d8d5; font-size: 1.1rem; }
